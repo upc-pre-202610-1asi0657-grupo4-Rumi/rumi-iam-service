@@ -165,7 +165,7 @@ POST /api/v1/authentication/forgot-password
 ```json
 POST /api/v1/authentication/reset-password
 {
-  "token": "<value of the token parameter of the link>",
+  "token": "<value after #token= in the link>",
   "newPassword": "Nueva-Clave-Sismo-2026"
 }
 ```
@@ -176,17 +176,19 @@ POST /api/v1/authentication/reset-password
 
 - `forgot-password` always answers `202`, whether the email is registered or not, so it does not reveal which emails
   exist. A malformed email gives `400`.
-- The link is `${PASSWORD_RESET_BASE_URL}?token=<token>`. The token is 32 random bytes (`SecureRandom`) in URL-safe
-  Base64; only its SHA-256 is stored. The link works **once** and for **30 minutes** (`PASSWORD_RESET_TTL`).
+- The link is `${PASSWORD_RESET_BASE_URL}#token=<token>`, emailed in Spanish (see "Integración con Amazon SES").
+  The token is in the URL fragment, so browsers do not send it to any server, access log or `Referer`. The frontend
+  reads it from the fragment and posts it to `reset-password`. The token is 32 random bytes (`SecureRandom`) in
+  URL-safe Base64; only its SHA-256 is stored. The link works **once** and for **30 minutes** (`PASSWORD_RESET_TTL`).
+- A user gets at most **3 links per hour** (`PASSWORD_RESET_MAX_PER_HOUR`); more requests answer `202` and send
+  nothing, and the earlier links keep working.
 - Asking again invalidates the earlier unused links. A successful reset invalidates every other unused link too.
 - The new password follows the same rule as sign-up. A weak password gives `400` and does not use up the link.
 - An unknown, expired or already used link gives `400` with the same detail, `Invalid or expired token.`
 - Access tokens issued before the reset stay valid until they expire (15 minutes): there is no revocation list yet.
 
-> **Development stand-in: no e-mail is sent.** Rumi has no mail sender yet, so the only adapter of the
-> `PasswordResetNotifier` port, `LoggingPasswordResetNotifier`, writes the reset link to the service log (a `WARN`
-> line that says so). That line is the only place where the link appears. Replace it with a mail adapter before real
-> users depend on password recovery.
+The link is never written to the logs (the former development stand-in `LoggingPasswordResetNotifier`, which
+logged it, is gone).
 
 ### Device tokens (US14)
 
@@ -296,9 +298,121 @@ With PostgreSQL and RabbitMQ (default profile): create `iamdb` and apply [`docs/
 | `IAM_DB_PASSWORD` | `postgres` |
 | `PASSWORD_RESET_BASE_URL` | `http://localhost:4200/reset-password` (`rumi.password-reset.base-url`): page that opens reset links |
 | `PASSWORD_RESET_TTL` | `PT30M` (`rumi.password-reset.ttl`): how long a reset link works |
+| `PASSWORD_RESET_MAX_PER_HOUR` | `3` (`rumi.password-reset.max-requests-per-hour`): reset emails per user per hour |
+| `EMAIL_PROVIDER`, `EMAIL_FROM`, `SMTP_*`, `AWS_REGION`, `SES_CONFIGURATION_SET` | see "Integración con Amazon SES" |
 | `TOKEN_REISSUE_MAX_SESSION_AGE` | `PT12H` (`rumi.security.token-reissue.max-session-age`): reissue limit after the sign-in |
 | `RABBITMQ_HOST` / `RABBITMQ_PORT` | `localhost` / `5672` |
 | `RABBITMQ_USERNAME` / `RABBITMQ_PASSWORD` | `guest` / `guest` |
+
+## Integración con Amazon SES
+
+IAM sends its own emails (today the password reset link; email verification later) through the port
+`EmailSender`. The reset token never leaves IAM: it is not published on RabbitMQ nor stored anywhere else.
+
+### Adapters (`rumi.email.provider`, `EMAIL_PROVIDER`)
+
+| Provider | Use | Adapter |
+|---|---|---|
+| `fake` | **Default** of the app and of the tests. Nothing leaves the process; the messages stay in memory and the log only says that an email was "sent", with its key and the masked recipient | `FakeEmailSender` |
+| `smtp` | Local development with **Mailpit** (the default of the Compose stack in `rumi-backend/deploy`); open <http://127.0.0.1:8025> to read the emails | `SmtpEmailSender` |
+| `ses` | Amazon SES v2 (`SesV2Client`, region `us-east-1`) | `SesEmailSender` |
+
+### How an email is sent
+
+1. `requestPasswordReset` stores the token and calls `PasswordResetNotifier`. `EmailPasswordResetNotifier` renders
+   the Spanish templates (`src/main/resources/email/password-reset.html` and `.txt`) and waits for the **commit**:
+   if the transaction rolls back, nothing is sent.
+2. The email leaves on another thread, so `/forgot-password` takes the same time whether the email exists or not
+   (it does not reveal registered accounts).
+3. `EmailDeliveryService` records the delivery in `email_deliveries` under its idempotency key
+   (`password-reset:<token id>`), **without the address or the body**. A key that already exists is never sent
+   again.
+4. Retries: up to 3 attempts, waiting 1 s and 2 s, **only for transient failures**:
+   - transient: no connection, SMTP 4xx, SES throttling (`TooManyRequests`) or 5xx;
+   - permanent (`FAILED`, no retry): SMTP 5xx, SES `MessageRejected`, `MailFromDomainNotVerified`,
+     `AccountSuspended`, `SendingPaused`, `LimitExceeded` (daily quota), `BadRequest`;
+   - unknown (`UNKNOWN`, no retry): a timeout after the request was sent. SES has no idempotency key, so a retry
+     could deliver the email twice.
+5. Logs carry the template, the key and the masked recipient (`a***@rumi.pe`), never the address, the body or the
+   link.
+
+**Limit:** the raw token lives only in memory until the email is sent. If the process stops in between, that email
+is lost: the user asks for a new link (the answer and the 3-per-hour limit stay the same).
+
+### How to turn on SES
+
+```sh
+EMAIL_PROVIDER=ses EMAIL_FROM="Rumi <no-reply@your-verified-domain>" AWS_REGION=us-east-1 ./mvnw spring-boot:run
+```
+
+| Variable | Default | Effect |
+|---|---|---|
+| `EMAIL_PROVIDER` | `fake` | `fake`, `smtp` or `ses` |
+| `EMAIL_FROM` | `Rumi <no-reply@rumi.local>` | Sender; with SES it must be a **verified identity** (address or domain) |
+| `AWS_REGION` | `us-east-1` | Region of SES |
+| `SES_CONFIGURATION_SET` | empty | Optional configuration set (bounce and complaint events to SNS or CloudWatch) |
+| `SMTP_HOST` / `SMTP_PORT` | `localhost` / `1025` | SMTP server (Mailpit) |
+
+**Credentials never go in the code, in `application.yml` or in `.env.example`.** The SES client uses the default AWS
+chain: on the EC2 of the demo, the **role of the instance**; locally, a profile (`AWS_PROFILE`) or the variables
+`AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` of the shell. The policy of that role needs only:
+
+```json
+{ "Effect": "Allow", "Action": "ses:SendEmail",
+  "Resource": "arn:aws:ses:us-east-1:<account>:identity/<verified domain or address>" }
+```
+
+Timeouts: 5 s per attempt and 10 s per call; SDK retries are off (`EmailDeliveryService` decides).
+
+### SES sandbox
+
+A new SES account starts in the **sandbox**:
+
+- the sender (`EMAIL_FROM`) must be verified: a domain (DKIM records in DNS, recommended) or a single address
+  (SES sends a confirmation email);
+- **every recipient must be verified too**, so only the team's addresses receive emails;
+- at most 200 emails per 24 hours and 1 email per second.
+
+To send to real users, request production access in the SES console ("Request production access": use case,
+expected volume, how bounces and complaints are handled). Until then, a reset to an unverified address ends as
+`FAILED` (`MessageRejected`) in `email_deliveries` and the API still answers `202`.
+
+### How to test it
+
+- Unit tests (no network): `EmailDeliveryServiceTest` (idempotency, retries, logs), `SesEmailSenderTest` (the
+  request, the configuration set, the error mapping and that the client uses the default AWS chain),
+  `SmtpEmailSenderTest` (GreenMail in process), `EmailTemplatesTest`, `EmailPasswordResetNotifierTest` (after
+  commit, nothing on rollback, `#token=`).
+- `PasswordResetEmailIntegrationTest`: PostgreSQL (Testcontainers) and GreenMail: the email arrives after the
+  commit, its link resets the password, the 4th request in an hour sends nothing, and neither the token nor the
+  address reaches the logs.
+- With Mailpit: `rumi-backend/deploy/scripts/e2e-password-reset-email.sh` (see the deploy README).
+- With SES (sandbox): verify the sender and your own address, start IAM with `EMAIL_PROVIDER=ses`, ask for a reset
+  of a user with that address and check `SELECT * FROM email_deliveries` (`SENT` and the SES message id).
+
+### Limits
+
+- No bounce or complaint handling yet (configuration set + SNS, pending); a hard bounce is not stopped from being
+  sent again on a new request.
+- The reset email is lost if the process stops before sending it (see above).
+- SES has no idempotency key: an `UNKNOWN` delivery is not retried, so in that rare case the user asks again.
+- Cost: SES charges per email sent (about USD 0.10 per 1,000); the 3-per-hour limit keeps `/forgot-password` from
+  running it up.
+
+### Databases created before this change
+
+```sql
+CREATE TABLE email_deliveries (
+    idempotency_key     varchar(100) PRIMARY KEY,
+    template            varchar(50)  NOT NULL,
+    status              varchar(10)  NOT NULL CHECK (status IN ('PENDING', 'SENT', 'FAILED', 'UNKNOWN')),
+    attempts            integer      NOT NULL,
+    provider_message_id varchar(200),
+    created_at          timestamp    NOT NULL,
+    sent_at             timestamp,
+    last_error          varchar(200)
+);
+```
 
 ## Test
 
@@ -315,6 +429,8 @@ container (Testcontainers), created from [`docs/schema.sql`](docs/schema.sql) wi
 build fails if the schema and the JPA entities disagree. `src/test/resources/docker-java.properties` pins Docker API
 1.44, which Docker Engine 25 and later accept (Engine 29 rejects the older default of the client).
 
+The tests send no real email: `fake` is the default, and the SMTP tests use GreenMail in process.
+
 The tests do not need the RabbitMQ of Docker Compose: the listener is off in the `test` profile, and
 `BuildingRegisteredSubscriberIntegrationTest` starts its own RabbitMQ container.
 
@@ -324,20 +440,21 @@ The tests do not need the RabbitMQ of Docker Compose: the listener is off in the
 com.rumi.iam
 ├── domain
 │   ├── model          User (aggregate root), PasswordResetToken, DeviceToken, DevicePlatform, Role,
-│   │                  EmailAddress, PasswordPolicy
+│   │                  EmailAddress, PasswordPolicy, EmailDelivery
 │   ├── repository     UserRepository, PasswordResetTokenRepository, DeviceTokenRepository,
-│   │                  ProcessedEventRepository
+│   │                  ProcessedEventRepository, EmailDeliveryRepository
 │   └── service        PasswordHasher, TokenIssuer, IssuedToken, AccessTokenReader, ResetTokenGenerator,
-│                      PasswordResetNotifier (Anti-Corruption Layer towards mail)
+│                      PasswordResetNotifier (Anti-Corruption Layer towards mail), EmailSender port
 ├── application        AuthenticationApplicationService (sign-up, sign-in, password recovery),
 │                      DeviceTokenApplicationService, BuildingMembershipApplicationService,
-│                      TokenReissueApplicationService
+│                      TokenReissueApplicationService, EmailDeliveryService (idempotency, retries)
 └── infrastructure     OpenAPI configuration
     ├── messaging      RabbitMQ queue, dead letter queue and BuildingRegistered listener
     ├── persistence    JPA entities and repositories
     ├── security       BCrypt hasher, JWT issuer and reader, SHA-256 reset token generator, properties
     ├── seed           demo users of the dev profile
-    ├── notification   LoggingPasswordResetNotifier (development stand-in)
+    ├── email          fake, SMTP (Mailpit) and SES adapters, templates, configuration
+    ├── notification   EmailPasswordResetNotifier (after commit, on another thread)
     └── web            authentication, current-user, device-token and health endpoints, X-User-Id resolver,
                        DTOs, problem details
 ```
@@ -346,6 +463,7 @@ com.rumi.iam
 
 - Remove a resident from a building (`ResidentLeftBuilding`, pending).
 - Add `GET /api/v1/users/{id}`, then return a `Location` header from sign-up.
-- A mail adapter for `PasswordResetNotifier` once Notification can send e-mail.
+- Bounce and complaint handling for SES (configuration set and SNS).
+- Publish the contact of each user by outbox for the alert emails of Notification (task 2 of EmailSender).
 - `DELETE /api/v1/device-tokens/{id}` to unregister a device at sign-out.
 - Token revocation with a `tokenVersion` per user, also for tokens issued before a password reset.
