@@ -42,6 +42,15 @@ public final class User {
     }
 
     /**
+     * Registers a new resident. It has no buildings: it joins one only by accepting an invitation of the
+     * building's administrator (ResidentJoinedBuilding), so until then it reaches no building data.
+     */
+    public static User registerResident(UUID id, EmailAddress email, String fullName, String passwordHash,
+                                        Instant createdAt) {
+        return new User(id, email, fullName, passwordHash, Role.RESIDENT, Set.of(), createdAt);
+    }
+
+    /**
      * Returns the same user with a new password hash (US03). The user itself is not changed.
      */
     public User withPasswordHash(String newPasswordHash) {

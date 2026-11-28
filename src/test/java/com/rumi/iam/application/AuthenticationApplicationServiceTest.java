@@ -62,6 +62,34 @@ class AuthenticationApplicationServiceTest {
     }
 
     @Test
+    void signsUpAResidentWithoutBuildings() {
+        User user = service.signUpResident(" Luis.Quispe@Rumi.pe ", "Luis Quispe", UserFixtures.PASSWORD);
+
+        assertThat(user.getEmail().value()).isEqualTo("luis.quispe@rumi.pe");
+        assertThat(user.getRole()).isEqualTo(Role.RESIDENT);
+        assertThat(user.getBuildingIds()).isEmpty();
+        assertThat(user.getPasswordHash()).isEqualTo(FakePasswordHasher.PREFIX + UserFixtures.PASSWORD);
+        assertThat(userRepository.all()).containsExactly(user);
+    }
+
+    @Test
+    void aResidentCannotTakeAnEmailThatIsAlreadyRegistered() {
+        service.signUp(UserFixtures.EMAIL, UserFixtures.FULL_NAME, UserFixtures.PASSWORD);
+
+        assertThatThrownBy(() -> service.signUpResident("ANA.TORRES@rumi.pe", "Ana", "another-password"))
+                .isInstanceOf(EmailAlreadyRegisteredException.class);
+        assertThat(userRepository.all()).hasSize(1);
+    }
+
+    @Test
+    void aResidentPasswordFollowsTheSamePolicy() {
+        assertThatThrownBy(() -> service.signUpResident(UserFixtures.EMAIL, UserFixtures.FULL_NAME, "short"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage(PasswordPolicy.MESSAGE);
+        assertThat(passwordHasher.hashCalls).isZero();
+    }
+
+    @Test
     void rejectsAnEmailThatIsAlreadyRegisteredWhateverItsCase() {
         service.signUp(UserFixtures.EMAIL, UserFixtures.FULL_NAME, UserFixtures.PASSWORD);
 

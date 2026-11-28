@@ -68,6 +68,13 @@ public class AuthenticationSteps {
         api.post("/api/v1/authentication/sign-up", Map.of("email", email, "password", password, "fullName", fullName));
     }
 
+    @When("a visitor signs up as a resident with email {string}, password {string} and full name {string}")
+    public void aVisitorSignsUpAsAResident(String email, String password, String fullName) throws Exception {
+        lastPassword = password;
+        api.post("/api/v1/authentication/resident-sign-up",
+                Map.of("email", email, "password", password, "fullName", fullName));
+    }
+
     @When("the user signs in with email {string} and password {string}")
     public void theUserSignsIn(String email, String password) throws Exception {
         lastPassword = password;

@@ -59,6 +59,29 @@ public class AuthenticationController {
     }
 
     @Operation(
+            summary = "Register a resident",
+            description = "Creates a user with the RESIDENT role and no buildings: the resident reaches no building "
+                    + "until it accepts an invitation of the building's administrator (POST /api/v1/invitations/accept), "
+                    + "and then gets the building in its token with POST /api/v1/users/me/token. Same rules as the "
+                    + "administrator sign-up. Sign in afterwards to get a token."
+    )
+    @ApiResponse(responseCode = "201", description = "The resident was registered",
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                    schema = @Schema(implementation = UserResponse.class)))
+    @ApiResponse(responseCode = "400", description = "Invalid data; field errors are listed in 'errors'",
+            content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                    schema = @Schema(implementation = ProblemDetail.class)))
+    @ApiResponse(responseCode = "409", description = "The email is already registered",
+            content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                    schema = @Schema(implementation = ProblemDetail.class)))
+    @PostMapping("/resident-sign-up")
+    @ResponseStatus(HttpStatus.CREATED)
+    public UserResponse residentSignUp(@Valid @RequestBody SignUpRequest request) {
+        return UserResponse.from(
+                authenticationService.signUpResident(request.email(), request.fullName(), request.password()));
+    }
+
+    @Operation(
             summary = "Sign in",
             description = "US02. Returns an HS256 JWT with the claims sub, role, buildingIds and exp, "
                     + "which the API gateway validates on every request."
