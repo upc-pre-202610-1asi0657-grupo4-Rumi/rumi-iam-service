@@ -49,10 +49,34 @@ rumi:
       # POST /api/v1/users/me/token answers 401 when the password sign-in is older than this.
       max-session-age: ${TOKEN_REISSUE_MAX_SESSION_AGE:PT12H}
   password-reset:
-    # Frontend page that opens the reset link; the token is added as ?token=...
+    # Frontend page that opens the reset link; the token goes in the fragment: <base-url>#token=...
     base-url: ${PASSWORD_RESET_BASE_URL:http://localhost:4200/reset-password}
     # How long a reset link works (US03: 30 minutes).
     ttl: ${PASSWORD_RESET_TTL:PT30M}
+    # Reset emails a user can get per hour; more requests answer 202 and send nothing.
+    max-requests-per-hour: ${PASSWORD_RESET_MAX_PER_HOUR:3}
+  # Emails (README, "Integración con Amazon SES"). No credentials here: Mailpit needs none and SES takes them
+  # from the default AWS chain (environment, profile or the role of the instance).
+  email:
+    # fake (default: nothing leaves the process), smtp (Mailpit in local) or ses (Amazon SES).
+    provider: ${EMAIL_PROVIDER:fake}
+    # With ses it must be a verified identity (an address or a domain).
+    from: ${EMAIL_FROM:Rumi <no-reply@rumi.local>}
+    retry:
+      # Attempts per email, the first one included; only transient failures are retried (1 s, then 2 s).
+      max-attempts: 3
+      initial-backoff: 1s
+    smtp:
+      host: ${SMTP_HOST:localhost}
+      port: ${SMTP_PORT:1025}
+      connect-timeout: 3s
+      read-timeout: 5s
+    ses:
+      region: ${AWS_REGION:us-east-1}
+      # Optional: a configuration set to publish bounces and complaints (SNS, CloudWatch).
+      configuration-set: ${SES_CONFIGURATION_SET:}
+      api-call-timeout: 10s
+      api-call-attempt-timeout: 5s
 
 springdoc:
   api-docs:

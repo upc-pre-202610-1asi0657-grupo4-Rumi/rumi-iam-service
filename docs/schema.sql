@@ -20,6 +20,7 @@ CREATE TABLE user_building_ids (
 );
 
 -- Single-use password reset tokens (US03). Only the SHA-256 of the token is stored, never the token itself.
+-- created_at also limits how many reset emails a user gets per hour.
 CREATE TABLE password_reset_tokens (
     id          uuid        PRIMARY KEY,
     user_id     uuid        NOT NULL REFERENCES users (id),
@@ -46,4 +47,17 @@ CREATE TABLE processed_events (
     event_id     uuid         PRIMARY KEY,
     event_type   varchar(100) NOT NULL,
     processed_at timestamp    NOT NULL
+);
+
+-- Emails sent by IAM (password reset), one row per idempotency key, so the same email is never sent twice.
+-- No address and no body are stored: only what is needed to deduplicate and to see what happened.
+CREATE TABLE email_deliveries (
+    idempotency_key     varchar(100) PRIMARY KEY,
+    template            varchar(50)  NOT NULL,
+    status              varchar(10)  NOT NULL CHECK (status IN ('PENDING', 'SENT', 'FAILED', 'UNKNOWN')),
+    attempts            integer      NOT NULL,
+    provider_message_id varchar(200),
+    created_at          timestamp    NOT NULL,
+    sent_at             timestamp,
+    last_error          varchar(200)
 );
