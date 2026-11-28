@@ -69,6 +69,56 @@ class BuildingMembershipApplicationServiceTest {
     }
 
     @Test
+    void linksTheResidentWhoAcceptedAnInvitation() {
+        UUID residentId = UUID.randomUUID();
+        users.save(resident(residentId));
+        UUID eventId = UUID.randomUUID();
+
+        assertThat(service.linkResident(eventId, BUILDING_ID, residentId)).isTrue();
+
+        assertThat(users.findById(residentId).orElseThrow().getBuildingIds()).containsExactly(BUILDING_ID);
+        assertThat(processedEvents.processed).containsEntry(eventId, "ResidentJoinedBuilding");
+    }
+
+    @Test
+    void aResidentJoinedEventDeliveredAgainIsDiscarded() {
+        UUID residentId = UUID.randomUUID();
+        users.save(resident(residentId));
+        UUID eventId = UUID.randomUUID();
+        service.linkResident(eventId, BUILDING_ID, residentId);
+
+        assertThat(service.linkResident(eventId, OTHER_BUILDING_ID, residentId)).isFalse();
+
+        assertThat(users.findById(residentId).orElseThrow().getBuildingIds()).containsExactly(BUILDING_ID);
+        assertThat(processedEvents.processed).hasSize(1);
+    }
+
+    @Test
+    void anAdministratorCannotJoinABuildingAsAResident() {
+        users.save(UserFixtures.administrator());
+
+        assertThatThrownBy(() -> service.linkResident(UUID.randomUUID(), BUILDING_ID, UserFixtures.USER_ID))
+                .isInstanceOf(MembershipRejectedException.class)
+                .hasMessage("User " + UserFixtures.USER_ID + " is not a resident");
+        assertThat(users.findById(UserFixtures.USER_ID).orElseThrow().getBuildingIds()).isEmpty();
+        assertThat(processedEvents.processed).isEmpty();
+    }
+
+    @Test
+    void anUnknownResidentIsRejected() {
+        UUID residentId = UUID.randomUUID();
+
+        assertThatThrownBy(() -> service.linkResident(UUID.randomUUID(), BUILDING_ID, residentId))
+                .isInstanceOf(MembershipRejectedException.class)
+                .hasMessage("User " + residentId + " does not exist");
+    }
+
+    private static User resident(UUID id) {
+        return User.registerResident(id, new EmailAddress("luis." + id + "@rumi.pe"), "Luis Quispe",
+                UserFixtures.PASSWORD_HASH, UserFixtures.CREATED_AT);
+    }
+
+    @Test
     void aResidentCannotBeLinkedAsTheAdministratorOfABuilding() {
         UUID residentId = UUID.randomUUID();
         users.save(new User(residentId, new EmailAddress("luis@rumi.pe"), "Luis Quispe", UserFixtures.PASSWORD_HASH,

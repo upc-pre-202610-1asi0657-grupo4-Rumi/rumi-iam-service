@@ -19,6 +19,9 @@ public class IamMessagingConfiguration {
     public static final String BUILDING_REGISTERED_ROUTING_KEY = "building-management.building.registered";
     public static final String BUILDING_REGISTERED_QUEUE = "rumi.iam.building-registered";
     public static final String BUILDING_REGISTERED_DLQ = BUILDING_REGISTERED_QUEUE + ".dlq";
+    public static final String RESIDENT_JOINED_ROUTING_KEY = "building-management.resident.joined";
+    public static final String RESIDENT_JOINED_QUEUE = "rumi.iam.resident-joined-building";
+    public static final String RESIDENT_JOINED_DLQ = RESIDENT_JOINED_QUEUE + ".dlq";
 
     @Bean
     public TopicExchange buildingManagementEventsExchange() {
@@ -36,6 +39,26 @@ public class IamMessagingConfiguration {
     @Bean
     public Queue buildingRegisteredDeadLetterQueue() {
         return QueueBuilder.durable(BUILDING_REGISTERED_DLQ).build();
+    }
+
+    @Bean
+    public Queue residentJoinedQueue() {
+        return QueueBuilder.durable(RESIDENT_JOINED_QUEUE)
+                .deadLetterExchange("")
+                .deadLetterRoutingKey(RESIDENT_JOINED_DLQ)
+                .build();
+    }
+
+    @Bean
+    public Queue residentJoinedDeadLetterQueue() {
+        return QueueBuilder.durable(RESIDENT_JOINED_DLQ).build();
+    }
+
+    @Bean
+    public Binding residentJoinedBinding(Queue residentJoinedQueue, TopicExchange buildingManagementEventsExchange) {
+        return BindingBuilder.bind(residentJoinedQueue)
+                .to(buildingManagementEventsExchange)
+                .with(RESIDENT_JOINED_ROUTING_KEY);
     }
 
     @Bean

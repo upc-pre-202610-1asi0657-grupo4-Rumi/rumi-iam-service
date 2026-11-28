@@ -18,6 +18,7 @@ import java.util.UUID;
 public class BuildingMembershipApplicationService {
 
     static final String BUILDING_REGISTERED = "BuildingRegistered";
+    static final String RESIDENT_JOINED_BUILDING = "ResidentJoinedBuilding";
 
     private final UserRepository userRepository;
     private final ProcessedEventRepository processedEvents;
@@ -38,18 +39,37 @@ public class BuildingMembershipApplicationService {
      */
     @Transactional
     public boolean linkAdministrator(UUID eventId, UUID buildingId, UUID administratorId) {
+        return link(eventId, BUILDING_REGISTERED, buildingId, administratorId, Role.ADMINISTRATOR);
+    }
+
+    /**
+     * Applies ResidentJoinedBuilding: the resident who accepted an invitation is linked to the building.
+     *
+     * @return false if the event had already been applied
+     * @throws MembershipRejectedException if the user does not exist or is not a resident
+     */
+    @Transactional
+    public boolean linkResident(UUID eventId, UUID buildingId, UUID residentId) {
+        return link(eventId, RESIDENT_JOINED_BUILDING, buildingId, residentId, Role.RESIDENT);
+    }
+
+    private boolean link(UUID eventId, String eventType, UUID buildingId, UUID userId, Role expectedRole) {
         if (processedEvents.isProcessed(eventId)) {
             return false;
         }
-        User administrator = userRepository.findById(administratorId)
-                .orElseThrow(() -> new MembershipRejectedException("User " + administratorId + " does not exist"));
-        if (administrator.getRole() != Role.ADMINISTRATOR) {
-            throw new MembershipRejectedException("User " + administratorId + " is not an administrator");
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new MembershipRejectedException("User " + userId + " does not exist"));
+        if (user.getRole() != expectedRole) {
+            throw new MembershipRejectedException("User " + userId + " is not " + article(expectedRole));
         }
-        if (!administrator.belongsTo(buildingId)) {
-            userRepository.save(administrator.linkBuilding(buildingId));
+        if (!user.belongsTo(buildingId)) {
+            userRepository.save(user.linkBuilding(buildingId));
         }
-        processedEvents.markProcessed(eventId, BUILDING_REGISTERED, clock.instant());
+        processedEvents.markProcessed(eventId, eventType, clock.instant());
         return true;
+    }
+
+    private static String article(Role role) {
+        return role == Role.ADMINISTRATOR ? "an administrator" : "a resident";
     }
 }
