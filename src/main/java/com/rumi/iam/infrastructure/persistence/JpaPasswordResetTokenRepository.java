@@ -35,6 +35,11 @@ public class JpaPasswordResetTokenRepository implements PasswordResetTokenReposi
         springDataRepository.markUnusedAsUsed(userId, now);
     }
 
+    @Override
+    public long countIssuedSince(UUID userId, Instant since) {
+        return springDataRepository.countByUserIdAndCreatedAtGreaterThanEqual(userId, since);
+    }
+
     private PasswordResetTokenJpaEntity toEntity(PasswordResetToken token) {
         return new PasswordResetTokenJpaEntity(
                 token.getId(),

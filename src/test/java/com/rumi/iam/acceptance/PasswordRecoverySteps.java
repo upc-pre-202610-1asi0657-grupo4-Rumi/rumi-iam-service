@@ -87,6 +87,19 @@ public class PasswordRecoverySteps {
                 }));
     }
 
+    @Given("the user asked for a password reset link for {string} {int} times")
+    public void theUserAskedForResetLinks(String email, int times) throws Exception {
+        for (int request = 0; request < times; request++) {
+            theUserAsksForAResetLink(email);
+        }
+        assertThat(notifier.sent()).hasSize(times);
+    }
+
+    @Then("{int} reset links were sent")
+    public void resetLinksWereSent(int count) {
+        assertThat(notifier.sent()).hasSize(count);
+    }
+
     @And("no reset link is sent")
     public void noResetLinkIsSent() {
         assertThat(notifier.sent()).isEmpty();

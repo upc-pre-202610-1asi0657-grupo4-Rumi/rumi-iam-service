@@ -44,7 +44,7 @@ class AuthenticationApplicationServiceTest {
         clock = new MutableClock(UserFixtures.CREATED_AT);
         service = new AuthenticationApplicationService(userRepository, passwordHasher, new FakeTokenIssuer(),
                 resetTokenRepository, resetTokenGenerator, notifier,
-                new PasswordResetPolicy(RESET_TOKEN_LIFETIME), clock);
+                new PasswordResetPolicy(RESET_TOKEN_LIFETIME, 3), clock);
     }
 
     @Test
@@ -186,6 +186,7 @@ class AuthenticationApplicationServiceTest {
             assertThat(link.userId()).isEqualTo(registered.getId());
             assertThat(link.expiresAt()).isEqualTo(UserFixtures.CREATED_AT.plus(RESET_TOKEN_LIFETIME));
             assertThat(resetTokenRepository.all()).singleElement().satisfies(stored -> {
+                assertThat(stored.getId()).isEqualTo(link.tokenId());
                 assertThat(stored.getUserId()).isEqualTo(registered.getId());
                 assertThat(stored.getTokenHash()).isEqualTo(resetTokenGenerator.hash(link.rawToken()));
                 assertThat(stored.getTokenHash()).isNotEqualTo(link.rawToken());
@@ -205,6 +206,48 @@ class AuthenticationApplicationServiceTest {
 
         assertThat(notifier.sent()).isEmpty();
         assertThat(resetTokenRepository.all()).isEmpty();
+    }
+
+    @Test
+    void aUserGetsAtMostThreeResetLinksPerHour() {
+        service.signUp(UserFixtures.EMAIL, UserFixtures.FULL_NAME, UserFixtures.PASSWORD);
+        for (int request = 0; request < 3; request++) {
+            service.requestPasswordReset(UserFixtures.EMAIL);
+            clock.advance(Duration.ofMinutes(10));
+        }
+
+        service.requestPasswordReset(UserFixtures.EMAIL);
+
+        assertThat(notifier.sent()).hasSize(3);
+        assertThat(resetTokenRepository.all()).hasSize(3);
+        PasswordResetToken lastSent = storedTokenOf(notifier.last().orElseThrow().rawToken());
+        assertThat(lastSent.isUsable(clock.instant())).as("the last link keeps working").isTrue();
+    }
+
+    @Test
+    void anHourAfterTheFirstLinkTheUserCanGetANewOne() {
+        service.signUp(UserFixtures.EMAIL, UserFixtures.FULL_NAME, UserFixtures.PASSWORD);
+        for (int request = 0; request < 3; request++) {
+            service.requestPasswordReset(UserFixtures.EMAIL);
+        }
+        clock.advance(Duration.ofMinutes(60).plusSeconds(1));
+
+        service.requestPasswordReset(UserFixtures.EMAIL);
+
+        assertThat(notifier.sent()).hasSize(4);
+    }
+
+    @Test
+    void theLimitIsPerUser() {
+        service.signUp(UserFixtures.EMAIL, UserFixtures.FULL_NAME, UserFixtures.PASSWORD);
+        service.signUp("otro.usuario@rumi.pe", UserFixtures.FULL_NAME, UserFixtures.PASSWORD);
+        for (int request = 0; request < 3; request++) {
+            service.requestPasswordReset(UserFixtures.EMAIL);
+        }
+
+        service.requestPasswordReset("otro.usuario@rumi.pe");
+
+        assertThat(notifier.sent()).hasSize(4);
     }
 
     @Test

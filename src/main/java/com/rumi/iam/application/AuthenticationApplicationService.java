@@ -11,6 +11,8 @@ import com.rumi.iam.domain.service.PasswordHasher;
 import com.rumi.iam.domain.service.PasswordResetNotifier;
 import com.rumi.iam.domain.service.ResetTokenGenerator;
 import com.rumi.iam.domain.service.TokenIssuer;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,6 +29,7 @@ import java.util.UUID;
 public class AuthenticationApplicationService {
 
     private static final String DUMMY_PASSWORD = "dummy-password-used-only-to-spend-time";
+    private static final Logger log = LoggerFactory.getLogger(AuthenticationApplicationService.class);
 
     private final UserRepository userRepository;
     private final PasswordHasher passwordHasher;
@@ -105,17 +108,24 @@ public class AuthenticationApplicationService {
     /**
      * Sends a single-use reset link to the user of {@code email} (US03). Earlier unused links of that user stop
      * working. An unknown or malformed email does nothing and does not fail, so the caller cannot tell which
-     * emails are registered.
+     * emails are registered. A user who already got {@link PasswordResetPolicy#maxRequestsPerHour()} links in
+     * the last hour gets no new one, also silently (the earlier links keep working).
      */
     @Transactional
     public void requestPasswordReset(String email) {
         findByEmail(email).ifPresent(user -> {
             Instant now = clock.instant();
+            long issuedLastHour = resetTokenRepository.countIssuedSince(
+                    user.getId(), now.minus(PasswordResetPolicy.RATE_WINDOW));
+            if (issuedLastHour >= passwordResetPolicy.maxRequestsPerHour()) {
+                log.info("Password reset limit reached for user {}; no new link sent", user.getId());
+                return;
+            }
             resetTokenRepository.invalidateUnusedByUserId(user.getId(), now);
             GeneratedResetToken generated = resetTokenGenerator.generate();
             PasswordResetToken token = resetTokenRepository.save(PasswordResetToken.issue(
                     UUID.randomUUID(), user.getId(), generated.hash(), now, passwordResetPolicy.tokenLifetime()));
-            passwordResetNotifier.notify(user, generated.raw(), token.getExpiresAt());
+            passwordResetNotifier.notify(user, token, generated.raw());
         });
     }
 

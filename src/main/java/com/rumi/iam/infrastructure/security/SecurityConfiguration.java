@@ -25,6 +25,6 @@ public class SecurityConfiguration {
 
     @Bean
     public PasswordResetPolicy passwordResetPolicy(PasswordResetProperties properties) {
-        return new PasswordResetPolicy(properties.ttl());
+        return new PasswordResetPolicy(properties.ttl(), properties.maxRequestsPerHour());
     }
 }

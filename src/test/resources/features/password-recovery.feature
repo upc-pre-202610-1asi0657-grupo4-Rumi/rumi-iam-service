@@ -45,6 +45,16 @@ Feature: Password recovery
     Then the response status is 400
     And the response is a problem detail with the message "Invalid or expired token."
 
+  Scenario: A user gets at most 3 reset links per hour
+    Given the user asked for a password reset link for "ana.torres@rumi.pe" 3 times
+    When the user asks for a password reset link for "ana.torres@rumi.pe"
+    Then the response status is 202
+    And the response body is empty
+    And 3 reset links were sent
+    When 61 minutes have passed
+    And the user asks for a password reset link for "ana.torres@rumi.pe"
+    Then 4 reset links were sent
+
   Scenario: A weak new password is rejected and the link still works afterwards
     Given the user asked for a password reset link for "ana.torres@rumi.pe"
     When the user resets the password to "short" with the link
