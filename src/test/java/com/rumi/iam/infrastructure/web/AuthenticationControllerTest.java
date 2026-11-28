@@ -6,7 +6,9 @@ import com.rumi.iam.application.AuthenticationApplicationService;
 import com.rumi.iam.application.EmailAlreadyRegisteredException;
 import com.rumi.iam.application.InvalidCredentialsException;
 import com.rumi.iam.application.InvalidResetTokenException;
+import com.rumi.iam.domain.model.EmailAddress;
 import com.rumi.iam.domain.model.PasswordPolicy;
+import com.rumi.iam.domain.model.User;
 import com.rumi.iam.domain.service.IssuedToken;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -50,6 +52,31 @@ class AuthenticationControllerTest {
 
     @MockitoBean
     private AuthenticationApplicationService authenticationService;
+
+    @Test
+    void signsUpAResidentAndAnswersCreatedWithTheResidentRole() throws Exception {
+        User resident = User.registerResident(UserFixtures.USER_ID, new EmailAddress(UserFixtures.EMAIL),
+                UserFixtures.FULL_NAME, UserFixtures.PASSWORD_HASH, UserFixtures.CREATED_AT);
+        when(authenticationService.signUpResident(UserFixtures.EMAIL, UserFixtures.FULL_NAME, UserFixtures.PASSWORD))
+                .thenReturn(resident);
+
+        mockMvc.perform(post("/api/v1/authentication/resident-sign-up").contentType(MediaType.APPLICATION_JSON)
+                        .content(signUpJson(UserFixtures.EMAIL, UserFixtures.PASSWORD, UserFixtures.FULL_NAME)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(UserFixtures.USER_ID.toString()))
+                .andExpect(jsonPath("$.role").value("RESIDENT"))
+                .andExpect(jsonPath("$.passwordHash").doesNotExist())
+                .andExpect(content().string(not(containsString(UserFixtures.PASSWORD_HASH))));
+    }
+
+    @Test
+    void residentSignUpAnswersConflictForARegisteredEmail() throws Exception {
+        when(authenticationService.signUpResident(any(), any(), any())).thenThrow(new EmailAlreadyRegisteredException());
+
+        mockMvc.perform(post("/api/v1/authentication/resident-sign-up").contentType(MediaType.APPLICATION_JSON)
+                        .content(signUpJson(UserFixtures.EMAIL, UserFixtures.PASSWORD, UserFixtures.FULL_NAME)))
+                .andExpect(status().isConflict());
+    }
 
     @Test
     void signsUpAnAdministratorAndAnswersCreatedWithoutPasswordData() throws Exception {

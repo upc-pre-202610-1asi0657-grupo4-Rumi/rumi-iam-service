@@ -18,7 +18,7 @@ Feature: Building membership and token reissue
   Scenario: The same BuildingRegistered event delivered twice is applied once
     When Building Management reports that the administrator registered the building "7a9b3c1d-2e4f-4b6a-8c0d-1e2f3a4b5c6d"
     And the same BuildingRegistered event is delivered again
-    Then the administrator belongs only to the building "7a9b3c1d-2e4f-4b6a-8c0d-1e2f3a4b5c6d"
+    Then the user belongs only to the building "7a9b3c1d-2e4f-4b6a-8c0d-1e2f3a4b5c6d"
     And the event is recorded once as processed
 
   Scenario: A token cannot be reissued more than 12 hours after the password sign-in

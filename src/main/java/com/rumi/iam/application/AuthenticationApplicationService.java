@@ -64,14 +64,28 @@ public class AuthenticationApplicationService {
      */
     @Transactional
     public User signUp(String email, String fullName, String password) {
+        EmailAddress emailAddress = newAccountEmail(email, password);
+        return userRepository.save(User.registerAdministrator(
+                UUID.randomUUID(), emailAddress, fullName, passwordHasher.hash(password), clock.instant()));
+    }
+
+    /**
+     * Registers a new resident, with no buildings until it accepts an invitation. Same rules as signUp.
+     */
+    @Transactional
+    public User signUpResident(String email, String fullName, String password) {
+        EmailAddress emailAddress = newAccountEmail(email, password);
+        return userRepository.save(User.registerResident(
+                UUID.randomUUID(), emailAddress, fullName, passwordHasher.hash(password), clock.instant()));
+    }
+
+    private EmailAddress newAccountEmail(String email, String password) {
         EmailAddress emailAddress = new EmailAddress(email);
         PasswordPolicy.requireValid(password);
         if (userRepository.existsByEmail(emailAddress)) {
             throw new EmailAlreadyRegisteredException();
         }
-        User user = User.registerAdministrator(
-                UUID.randomUUID(), emailAddress, fullName, passwordHasher.hash(password), clock.instant());
-        return userRepository.save(user);
+        return emailAddress;
     }
 
     /**

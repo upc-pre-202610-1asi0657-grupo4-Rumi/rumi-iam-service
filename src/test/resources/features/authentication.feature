@@ -50,3 +50,9 @@ Feature: Administrator sign-up and sign-in
       | email              | password          |
       | ana.torres@rumi.pe | wrong-password    |
       | nobody@rumi.pe     | Sismo-Seguro-2026 |
+
+  Scenario: A resident signs up without buildings
+    When a visitor signs up as a resident with email "luis.quispe@rumi.pe", password "Sismo-Seguro-2026" and full name "Luis Quispe"
+    Then the response status is 201
+    And the response has the role "RESIDENT"
+    And the response does not contain the password

@@ -3,6 +3,7 @@ package com.rumi.iam.acceptance;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.rumi.iam.MutableClock;
 import com.rumi.iam.infrastructure.messaging.rabbitmq.BuildingRegisteredSubscriber;
+import com.rumi.iam.infrastructure.messaging.rabbitmq.ResidentJoinedBuildingSubscriber;
 import com.rumi.iam.infrastructure.persistence.SpringDataUserRepository;
 import com.rumi.iam.infrastructure.security.GatewayJwtDecoder;
 import io.cucumber.java.en.And;
@@ -37,6 +38,9 @@ public class BuildingMembershipSteps {
     private BuildingRegisteredSubscriber subscriber;
 
     @Autowired
+    private ResidentJoinedBuildingSubscriber residentSubscriber;
+
+    @Autowired
     private SpringDataUserRepository users;
 
     @Autowired
@@ -63,6 +67,32 @@ public class BuildingMembershipSteps {
         userId = api.body().path("userId").asText();
         token = api.body().path("token").asText();
         signedInAt = GatewayJwtDecoder.create(secret).decode(token).getIssuedAt();
+    }
+
+    @Given("the resident {string} with password {string} has signed up and signed in")
+    public void theResidentHasSignedIn(String email, String password) throws Exception {
+        api.post("/api/v1/authentication/resident-sign-up",
+                Map.of("email", email, "password", password, "fullName", "Luis Quispe"));
+        assertThat(api.response().getStatus()).isEqualTo(201);
+        api.post("/api/v1/authentication/sign-in", Map.of("email", email, "password", password));
+        assertThat(api.response().getStatus()).isEqualTo(200);
+        userId = api.body().path("userId").asText();
+        token = api.body().path("token").asText();
+        signedInAt = GatewayJwtDecoder.create(secret).decode(token).getIssuedAt();
+    }
+
+    @When("Building Management reports that the resident joined the building {string}")
+    public void buildingManagementReportsTheResident(String buildingId) {
+        lastEventId = UUID.randomUUID();
+        lastEvent = "{\"eventId\":\"" + lastEventId + "\",\"buildingId\":\"" + buildingId
+                + "\",\"residentId\":\"" + userId + "\",\"invitationId\":\"" + UUID.randomUUID()
+                + "\",\"occupancy\":\"TENANT\",\"occurredAt\":\"" + clock.instant() + "\"}";
+        deliverResidentJoined(lastEvent);
+    }
+
+    @When("the same ResidentJoinedBuilding event is delivered again")
+    public void theSameResidentEventIsDeliveredAgain() {
+        deliverResidentJoined(lastEvent);
     }
 
     @When("Building Management reports that the administrator registered the building {string}")
@@ -123,8 +153,8 @@ public class BuildingMembershipSteps {
         assertThat(((Number) jwt.getClaim("auth_time")).longValue()).isEqualTo(signedInAt.getEpochSecond());
     }
 
-    @Then("the administrator belongs only to the building {string}")
-    public void theAdministratorBelongsOnlyTo(String buildingId) {
+    @Then("the user belongs only to the building {string}")
+    public void theUserBelongsOnlyTo(String buildingId) {
         assertThat(users.findById(UUID.fromString(userId)).orElseThrow().getBuildingIds())
                 .containsExactly(UUID.fromString(buildingId));
     }
@@ -134,6 +164,12 @@ public class BuildingMembershipSteps {
         Integer count = jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM processed_events WHERE event_id = ?", Integer.class, lastEventId);
         assertThat(count).isEqualTo(1);
+    }
+
+    private void deliverResidentJoined(String json) {
+        MessageProperties properties = new MessageProperties();
+        properties.setContentType(MessageProperties.CONTENT_TYPE_JSON);
+        residentSubscriber.onResidentJoinedBuilding(new Message(json.getBytes(StandardCharsets.UTF_8), properties));
     }
 
     private void deliver(String json) {
