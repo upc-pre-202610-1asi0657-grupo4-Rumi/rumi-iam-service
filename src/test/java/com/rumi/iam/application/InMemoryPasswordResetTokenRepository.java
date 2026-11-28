@@ -32,6 +32,13 @@ class InMemoryPasswordResetTokenRepository implements PasswordResetTokenReposito
                 : token);
     }
 
+    @Override
+    public long countIssuedSince(UUID userId, Instant since) {
+        return tokens.values().stream()
+                .filter(token -> token.getUserId().equals(userId) && !token.getCreatedAt().isBefore(since))
+                .count();
+    }
+
     List<PasswordResetToken> all() {
         return List.copyOf(tokens.values());
     }

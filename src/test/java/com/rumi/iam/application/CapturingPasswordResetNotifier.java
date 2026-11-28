@@ -1,5 +1,6 @@
 package com.rumi.iam.application;
 
+import com.rumi.iam.domain.model.PasswordResetToken;
 import com.rumi.iam.domain.model.User;
 import com.rumi.iam.domain.service.PasswordResetNotifier;
 
@@ -14,14 +15,14 @@ import java.util.UUID;
  */
 public class CapturingPasswordResetNotifier implements PasswordResetNotifier {
 
-    public record SentLink(UUID userId, String rawToken, Instant expiresAt) {
+    public record SentLink(UUID userId, String rawToken, Instant expiresAt, UUID tokenId) {
     }
 
     private final List<SentLink> sent = new ArrayList<>();
 
     @Override
-    public synchronized void notify(User user, String rawToken, Instant expiresAt) {
-        sent.add(new SentLink(user.getId(), rawToken, expiresAt));
+    public synchronized void notify(User user, PasswordResetToken token, String rawToken) {
+        sent.add(new SentLink(user.getId(), rawToken, token.getExpiresAt(), token.getId()));
     }
 
     public synchronized List<SentLink> sent() {

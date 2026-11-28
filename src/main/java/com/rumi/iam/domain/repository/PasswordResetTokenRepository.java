@@ -17,4 +17,7 @@ public interface PasswordResetTokenRepository {
      * Tokens already used keep their original time.
      */
     void invalidateUnusedByUserId(UUID userId, Instant now);
+
+    /** How many tokens were issued to the user at or after {@code since}, used or not. */
+    long countIssuedSince(UUID userId, Instant since);
 }

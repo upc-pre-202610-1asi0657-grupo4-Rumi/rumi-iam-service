@@ -23,4 +23,6 @@ public interface SpringDataPasswordResetTokenRepository extends JpaRepository<Pa
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("update PasswordResetTokenJpaEntity t set t.usedAt = :now where t.userId = :userId and t.usedAt is null")
     int markUnusedAsUsed(@Param("userId") UUID userId, @Param("now") Instant now);
+
+    long countByUserIdAndCreatedAtGreaterThanEqual(UUID userId, Instant since);
 }

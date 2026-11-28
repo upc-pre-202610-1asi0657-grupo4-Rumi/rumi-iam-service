@@ -102,10 +102,10 @@ public class AuthenticationController {
 
     @Operation(
             summary = "Request a password reset link",
-            description = "US03. If the email belongs to a user, a single-use link valid for 30 minutes is sent and "
-                    + "earlier unused links stop working. The answer is always 202, so it does not reveal whether "
-                    + "the email is registered. While Rumi has no mail sender, the link is only written to the "
-                    + "service log (development stand-in)."
+            description = "US03. If the email belongs to a user, a single-use link valid for 30 minutes is emailed "
+                    + "(<PASSWORD_RESET_BASE_URL>#token=<token>) and earlier unused links stop working. A user gets "
+                    + "at most 3 links per hour. The answer is always 202 and takes the same time, so it does not "
+                    + "reveal whether the email is registered or whether a link was sent."
     )
     @ApiResponse(responseCode = "202", description = "Accepted; a link is sent if the email is registered. Empty body",
             content = @Content)
