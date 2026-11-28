@@ -286,6 +286,58 @@
                 }
             }
         },
+        "/api/v1/authentication/resident-sign-up": {
+            "post": {
+                "tags": [
+                    "Authentication"
+                ],
+                "summary": "Register a resident",
+                "description": "Creates a user with the RESIDENT role and no buildings: the resident reaches no building until it accepts an invitation of the building's administrator (POST /api/v1/invitations/accept), and then gets the building in its token with POST /api/v1/users/me/token. Same rules as the administrator sign-up. Sign in afterwards to get a token.",
+                "operationId": "residentSignUp",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/SignUpRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "201": {
+                        "description": "The resident was registered",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/UserResponse"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid data; field errors are listed in 'errors'",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "The email is already registered",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/authentication/reset-password": {
             "post": {
                 "tags": [

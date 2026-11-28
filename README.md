@@ -33,6 +33,7 @@ bounded contexts of the target architecture defined when the monolith was decomp
 | Verb | Path | Description | Request | Response | User story | Status |
 |---|---|---|---|---|---|---|
 | POST | `/api/v1/authentication/sign-up` | Register an administrator | `SignUpRequest` | `201` `UserResponse` | US01 | implemented |
+| POST | `/api/v1/authentication/resident-sign-up` | Register a resident, with no buildings | `SignUpRequest` | `201` `UserResponse` | US06 | implemented |
 | POST | `/api/v1/authentication/sign-in` | Sign in and get a token | `SignInRequest` | `200` `AuthenticationResponse` | US02 | implemented |
 | POST | `/api/v1/authentication/forgot-password` | Request a password reset link | `ForgotPasswordRequest` | `202`, empty body | US03 | implemented |
 | POST | `/api/v1/authentication/reset-password` | Set a new password with a reset link | `ResetPasswordRequest` | `204`, empty body | US03 | implemented |
@@ -40,7 +41,7 @@ bounded contexts of the target architecture defined when the monolith was decomp
 | POST | `/api/v1/users/me/token` | Reissue the token of the signed-in user with its current buildings | none (`Authorization: Bearer`) | `200` `AuthenticationResponse` | US04 | implemented |
 | GET | `/api/v1/authentication/health` | Check that the service is running | none | `200` `HealthResponse` | none | skeleton |
 
-Implemented functional endpoints: 6. Skeleton endpoints: 1.
+Implemented functional endpoints: 7. Skeleton endpoints: 1.
 
 ### Sign-up (US01)
 
@@ -64,7 +65,11 @@ POST /api/v1/authentication/sign-up
 ```
 
 - Every new user is an `ADMINISTRATOR` with no buildings. A building is added when the administrator registers it
-  (see [Building membership](#building-membership)). Residents will join through invitation codes later.
+  (see [Building membership](#building-membership)).
+- `resident-sign-up` creates a `RESIDENT` with the same rules and no buildings. A resident reaches no building until
+  it accepts an invitation of the building's administrator (`POST /api/v1/invitations/accept` in rumi-building-service);
+  then it calls `POST /api/v1/users/me/token` to get the building in its token. Email verification and a limit on
+  sign-up attempts are pending (they come with Cognito).
 - The email is stored trimmed and in lowercase, and must be unique: `409 Conflict` otherwise.
 - The password must have **at least 8 characters** (code points) and **at most 72 bytes** in UTF-8, the part BCrypt
   uses. It is stored only as a BCrypt hash.
@@ -103,12 +108,13 @@ IAM fills `user_building_ids`, and so the `buildingIds` claim, from the events o
 | Event | Queue (dead letters in `<queue>.dlq`) | Effect | Status |
 |---|---|---|---|
 | `BuildingRegistered` | `rumi.iam.building-registered`, bound to `rumi.building-management.events` with `building-management.building.registered` | The administrator who registered the building is linked to it | implemented |
-| `ResidentJoinedBuilding` | `rumi.iam.resident-joined-building` (planned) | The resident who accepted an invitation is linked to the building | contract only, pending |
+| `ResidentJoinedBuilding` | `rumi.iam.resident-joined-building`, bound with `building-management.resident.joined` | The resident who accepted an invitation is linked to the building | implemented |
 
 - Building publishes through a transactional outbox, so an event can arrive more than once. IAM applies each
   `eventId` once (`processed_events`) and the key of `user_building_ids` avoids a duplicate link.
-- An event for an unknown user or for a user who is not an administrator, or a malformed message, goes to the dead
-  letter queue. Other failures are retried 3 times (1 s, 2 s) before going there.
+- An event for an unknown user or for a user with the wrong role (`BuildingRegistered` needs an administrator,
+  `ResidentJoinedBuilding` a resident), or a malformed message, goes to the dead letter queue of its queue. Other
+  failures are retried 3 times (1 s, 2 s) before going there.
 - With the `dev` profile there is no RabbitMQ: the listener does not start, and the demo users come already linked.
 
 ### Token reissue
@@ -338,7 +344,7 @@ com.rumi.iam
 
 ## Follow-ups
 
-- Link residents when they accept an invitation (`ResidentJoinedBuilding`, pending).
+- Remove a resident from a building (`ResidentLeftBuilding`, pending).
 - Add `GET /api/v1/users/{id}`, then return a `Location` header from sign-up.
 - A mail adapter for `PasswordResetNotifier` once Notification can send e-mail.
 - `DELETE /api/v1/device-tokens/{id}` to unregister a device at sign-out.
