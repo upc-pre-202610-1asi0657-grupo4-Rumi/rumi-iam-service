@@ -39,9 +39,12 @@ bounded contexts of the target architecture defined when the monolith was decomp
 | POST | `/api/v1/authentication/reset-password` | Set a new password with a reset link | `ResetPasswordRequest` | `204`, empty body | US03 | implemented |
 | POST | `/api/v1/device-tokens` | Register the device of the signed-in user | `DeviceTokenRequest` | `201` / `200` `DeviceTokenResponse` | US14 | implemented |
 | POST | `/api/v1/users/me/token` | Reissue the token of the signed-in user with its current buildings | none (`Authorization: Bearer`) | `200` `AuthenticationResponse` | US04 | implemented |
+| PUT | `/api/v1/users/me/alert-phone` | Give or change the phone for the SMS of emergency alerts, with consent | `AlertPhoneRequest` | `200` `AlertPhoneResponse` | none | implemented |
+| GET | `/api/v1/users/me/alert-phone` | Read the alert phone, masked | none | `200` `AlertPhoneResponse` / `404` | none | implemented |
+| DELETE | `/api/v1/users/me/alert-phone` | Withdraw the consent and delete the number | none | `204`, empty body | none | implemented |
 | GET | `/api/v1/authentication/health` | Check that the service is running | none | `200` `HealthResponse` | none | skeleton |
 
-Implemented functional endpoints: 7. Skeleton endpoints: 1.
+Implemented functional endpoints: 10. Skeleton endpoints: 1.
 
 ### Sign-up (US01)
 
@@ -119,9 +122,9 @@ IAM fills `user_building_ids`, and so the `buildingIds` claim, from the events o
 
 ### Alert contact (`AlertContactChanged`)
 
-IAM publishes where the user gets the alerts of its buildings: its email and its devices (Firebase tokens).
-rumi-notification-service keeps them, emails the `HIGH` and `CRITICAL` alerts of those buildings (task 2 of
-EmailSender) and pushes them to each device (T7).
+IAM publishes where the user gets the alerts of its buildings: its email, its devices (Firebase tokens) and its
+alert phone (only with consent). rumi-notification-service keeps them, emails the `HIGH` and `CRITICAL` alerts of
+those buildings (task 2 of EmailSender), pushes them to each device (T7) and sends the `CRITICAL` ones by SMS.
 
 | | |
 |---|---|
@@ -132,25 +135,28 @@ EmailSender) and pushes them to each device (T7).
 
 ```json
 {"eventId":"0b6f…","userId":"c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f",
- "buildingIds":["7a9b3c1d-2e4f-4b6a-8c0d-1e2f3a4b5c6d"],"email":"ana.torres@rumi.pe",
+ "buildingIds":["7a9b3c1d-2e4f-4b6a-8c0d-1e2f3a4b5c6d"],"email":"ana.torres@rumi.pe","phone":"+51987654321",
  "devices":[{"token":"<Firebase token>","platform":"WEB","updatedAt":"2026-11-28T05:59:00Z"}],
  "occurredAt":"2026-11-28T06:00:00Z"}
 ```
 
 - It is a **snapshot**, not a delta: `buildingIds` and `devices` list all the buildings and devices of the user.
   The consumer replaces what it holds for the user, so a later event with fewer buildings or devices deletes the
-  ones that are gone. With no buildings, `email` is `null` and `devices` is empty (they are not needed for anything).
+  ones that are gone. With no buildings, `email` and `phone` are `null` and `devices` is empty (they are not needed
+  for anything). `phone` is `null` also when the user has not consented to the SMS (see "Alert phone").
 - `updatedAt` of each device lets the consumer keep the newest owner of a token that moved between users, whatever
   order the two events arrive in.
 - When it is published (implemented):
   - a user joins a building (`BuildingRegistered`, `ResidentJoinedBuilding`);
   - a member of a building registers a new device, a device that another user had (both users get an event), or a
     known device with another platform. Refreshing a known device (`POST /api/v1/device-tokens` again, which the
-    app does on every start) publishes nothing.
+    app does on every start) publishes nothing;
+  - a member of a building gives, changes or withdraws its alert phone. Consenting again with the same number
+    publishes nothing.
 - Pending: when IAM can change an email (with Cognito: the new address must be verified first), remove a resident
   from a building (`ResidentLeftBuilding`) or delete a device at sign-out, it publishes the same event; Notification
   needs no change.
-- Personal data (Ley 29733): the email and the tokens are shared only for the alerts. The payload is not logged
+- Personal data (Ley 29733): the email, the phone and the tokens are shared only for the alerts. The payload is not logged
   (only the type and the `eventId`; `toString` leaves out the tokens), and the outbox rows are deleted 7 days after
   being published or marked as failed.
 
@@ -271,6 +277,37 @@ POST /api/v1/device-tokens
 > **IAM trusts the gateway headers.** The gateway removes any `X-User-Id` sent by a client and sets it from a valid
 > token, so in a real deployment IAM must only be reachable through the gateway, never exposed directly.
 
+### Alert phone (SMS of emergency alerts)
+
+The user may give a Peruvian mobile number where it gets an SMS of the `CRITICAL` alerts of its buildings. It is
+optional and needs its **explicit consent** (Ley 29733): Notification sends SMS only to the numbers it gets from IAM
+in `AlertContactChanged`, and IAM puts the number there only while the consent stands.
+
+```json
+PUT /api/v1/users/me/alert-phone
+{"phone": "+51987654321", "smsConsent": true, "consentVersion": "sms-emergencia-v1"}
+```
+
+```json
+200 OK
+{"maskedPhone": "+51******321", "consentVersion": "sms-emergencia-v1", "consentedAt": "2026-11-29T15:00:00Z"}
+```
+
+- `phone`: E.164, Peruvian mobile only (`+519` and 8 digits). Spaces or dashes are rejected; the frontend sends the
+  normalized number.
+- `smsConsent` must be `true` and `consentVersion` the version of the text the frontend showed. Today the only one
+  is `sms-emergencia-v1`, whose text the frontend shows next to the checkbox:
+  > Acepto recibir en este número un SMS cuando Rumi detecte una anomalía crítica en mis edificios. Rumi usará el
+  > número solo para estas alertas y lo borrará si retiro mi consentimiento. Rumi no es una alerta oficial.
+
+  A new text gets a new version (and the constant `AlertPhone.CONSENT_VERSION`); an old version answers `400`.
+- `consentedAt` (whole seconds) is the proof of when the user consented. Consenting again refreshes it.
+- `GET` answers the masked number or `404`; `DELETE` withdraws the consent and **deletes the number** (`204`, also
+  when there was none). Each change of the number publishes `AlertContactChanged`.
+- The number is never answered or logged whole: responses, `toString` and logs show `+51******321`.
+- Not verified: IAM does not send a code to check that the number belongs to the user (it would cost an SMS and needs
+  an SMS sender in IAM). It is a follow-up, with Cognito.
+
 ### Errors
 
 Every error is an RFC 7807 problem detail (`application/problem+json`). Validation errors list the fields in `errors`:
@@ -290,8 +327,9 @@ Every error is an RFC 7807 problem detail (`application/problem+json`). Validati
 
 | Status | When |
 |---|---|
-| `400` | Invalid data (`errors` map), malformed body, or `Invalid or expired token.` on reset-password |
+| `400` | Invalid data (`errors` map), malformed body, `Invalid or expired token.` on reset-password, or an alert phone without consent or with an old consent text |
 | `401` | Wrong credentials on sign-in; no valid `X-User-Id` on device-tokens or users/me/token; invalid bearer token or session older than 12 hours on users/me/token |
+| `404` | No alert phone on `GET /api/v1/users/me/alert-phone` |
 | `409` | Email already registered on sign-up |
 
 ## Token contract with the gateway
@@ -456,6 +494,19 @@ expected volume, how bounces and complaints are handled). Until then, a reset to
 
 ### Databases created before this change
 
+The alert phone (SMS of emergency alerts) needs one new table; nothing else changes:
+
+```sql
+CREATE TABLE user_alert_phones (
+    user_id         uuid        PRIMARY KEY REFERENCES users (id),
+    phone           varchar(12) NOT NULL CHECK (phone ~ '^\+519[0-9]{8}$'),
+    consent_version varchar(30) NOT NULL,
+    consented_at    timestamp   NOT NULL
+);
+```
+
+Before that, task 2 of EmailSender added:
+
 ```sql
 CREATE TABLE email_deliveries (
     idempotency_key     varchar(100) PRIMARY KEY,
@@ -542,14 +593,15 @@ PostgreSQL (`FOR UPDATE SKIP LOCKED`, backoff, cleanup).
 com.rumi.iam
 ├── domain
 │   ├── event          AlertContactChanged, IamEventOutbox port
-│   ├── model          User (aggregate root), PasswordResetToken, DeviceToken, DevicePlatform, Role,
+│   ├── model          User (aggregate root), PasswordResetToken, DeviceToken, DevicePlatform, AlertPhone, Role,
 │   │                  EmailAddress, PasswordPolicy, EmailDelivery
-│   ├── repository     UserRepository, PasswordResetTokenRepository, DeviceTokenRepository,
+│   ├── repository     UserRepository, PasswordResetTokenRepository, DeviceTokenRepository, AlertPhoneRepository,
 │   │                  ProcessedEventRepository, EmailDeliveryRepository
 │   └── service        PasswordHasher, TokenIssuer, IssuedToken, AccessTokenReader, ResetTokenGenerator,
 │                      PasswordResetNotifier (Anti-Corruption Layer towards mail), EmailSender port
 ├── application        AuthenticationApplicationService (sign-up, sign-in, password recovery),
-│                      DeviceTokenApplicationService, BuildingMembershipApplicationService,
+│                      DeviceTokenApplicationService, AlertPhoneApplicationService, AlertContactPublisher,
+│                      BuildingMembershipApplicationService,
 │                      TokenReissueApplicationService, EmailDeliveryService (idempotency, retries)
 └── infrastructure     OpenAPI configuration
     ├── messaging      RabbitMQ queues, dead letter queues and listeners of Building events; outbox (JPA,
@@ -559,7 +611,8 @@ com.rumi.iam
     ├── seed           demo users of the dev profile
     ├── email          fake, SMTP (Mailpit) and SES adapters, templates, configuration
     ├── notification   EmailPasswordResetNotifier (after commit, on another thread)
-    └── web            authentication, current-user, device-token and health endpoints, X-User-Id resolver,
+    └── web            authentication, current-user, device-token, alert-phone and health endpoints, X-User-Id
+                       resolver,
                        DTOs, problem details
 ```
 
@@ -570,4 +623,5 @@ com.rumi.iam
 - Bounce and complaint handling for SES (configuration set and SNS).
 - Change the email with verification of the new address (with Cognito); it publishes `AlertContactChanged`.
 - `DELETE /api/v1/device-tokens/{id}` to unregister a device at sign-out.
+- Verify the alert phone with a code before using it (with Cognito).
 - Token revocation with a `tokenVersion` per user, also for tokens issued before a password reset.

@@ -34,7 +34,8 @@ class DeviceTokenApplicationServiceTest {
         users = new InMemoryUserRepository();
         outbox = new RecordingIamEventOutbox();
         clock = new MutableClock(UserFixtures.CREATED_AT);
-        service = new DeviceTokenApplicationService(repository, users, outbox, clock);
+        service = new DeviceTokenApplicationService(repository, users,
+                new AlertContactPublisher(repository, new InMemoryAlertPhoneRepository(), outbox), clock);
     }
 
     @Test

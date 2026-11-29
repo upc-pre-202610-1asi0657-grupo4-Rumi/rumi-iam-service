@@ -101,7 +101,7 @@ class OutboxRelayIntegrationTest {
     void storesTheEventAsJsonOnlyInsideATransaction() {
         UUID userId = UUID.randomUUID();
         AlertContactChanged event = new AlertContactChanged(
-                UUID.randomUUID(), userId, List.of(BUILDING_ID), "ana@rumi.pe", List.of(), START);
+                UUID.randomUUID(), userId, List.of(BUILDING_ID), "ana@rumi.pe", "+51987654321", List.of(), START);
 
         assertThatThrownBy(() -> outbox.add(event)).isInstanceOf(IllegalTransactionStateException.class);
         assertThat(outboxEvents.count()).isZero();
@@ -111,7 +111,8 @@ class OutboxRelayIntegrationTest {
         OutboxEventJpaEntity stored = onlyEvent();
         assertThat(stored.getAggregateId()).isEqualTo(userId);
         assertThat(stored.getEventType()).isEqualTo("AlertContactChanged");
-        assertThat(stored.getPayload()).contains("ana@rumi.pe").contains(BUILDING_ID.toString());
+        assertThat(stored.getPayload()).contains("ana@rumi.pe").contains("\"phone\": \"+51987654321\"")
+                .contains(BUILDING_ID.toString());
     }
 
     @Test
@@ -203,7 +204,7 @@ class OutboxRelayIntegrationTest {
 
     private void store(UUID userId) {
         new TransactionTemplate(transactionManager).executeWithoutResult(status -> outbox.add(
-                new AlertContactChanged(UUID.randomUUID(), userId, List.of(BUILDING_ID), "ana@rumi.pe",
+                new AlertContactChanged(UUID.randomUUID(), userId, List.of(BUILDING_ID), "ana@rumi.pe", null,
                         List.of(), clock.instant())));
     }
 

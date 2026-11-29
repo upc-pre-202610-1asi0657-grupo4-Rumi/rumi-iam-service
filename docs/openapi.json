@@ -13,6 +13,10 @@
     ],
     "tags": [
         {
+            "name": "Alert phone",
+            "description": "Mobile number for the SMS of emergency alerts, with consent (Ley 29733)"
+        },
+        {
             "name": "Health",
             "description": "Liveness of the service skeleton"
         },
@@ -30,6 +34,162 @@
         }
     ],
     "paths": {
+        "/api/v1/users/me/alert-phone": {
+            "get": {
+                "tags": [
+                    "Alert phone"
+                ],
+                "summary": "The alert phone of the user, masked",
+                "operationId": "find",
+                "parameters": [
+                    {
+                        "name": "X-User-Id",
+                        "in": "header",
+                        "description": "Id of the signed-in user, set by the API gateway from the token; clients do not send it",
+                        "required": true,
+                        "example": "7d3c5b1e-2f4a-4c8e-9b6d-1a2b3c4d5e6f"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The masked number and its consent",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/AlertPhoneResponse"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "The user has not given an alert phone",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "The request did not come through the gateway with a valid token",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            "put": {
+                "tags": [
+                    "Alert phone"
+                ],
+                "summary": "Give or change the alert phone, with consent",
+                "description": "Stores the Peruvian mobile number where the user accepts to get the SMS of the emergency (CRITICAL) alerts of its buildings. smsConsent must be true and consentVersion the version of the consent text the frontend showed (today 'sms-emergencia-v1'). The number is used only for those SMS and is deleted when the consent is withdrawn.",
+                "operationId": "consent",
+                "parameters": [
+                    {
+                        "name": "X-User-Id",
+                        "in": "header",
+                        "description": "Id of the signed-in user, set by the API gateway from the token; clients do not send it",
+                        "required": true,
+                        "example": "7d3c5b1e-2f4a-4c8e-9b6d-1a2b3c4d5e6f"
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/AlertPhoneRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "The number and the consent were stored",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/AlertPhoneResponse"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid number, no consent, or an old consent text",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                },
+                                "examples": {
+                                    "Without consent": {
+                                        "description": "Without consent",
+                                        "value": {
+                                            "type": "about:blank",
+                                            "title": "Bad Request",
+                                            "status": 400,
+                                            "detail": "Invalid request content.",
+                                            "instance": "/api/v1/users/me/alert-phone",
+                                            "errors": {
+                                                "smsConsent": "must be true: the SMS need the explicit consent of the user"
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "The request did not come through the gateway with a valid token",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "tags": [
+                    "Alert phone"
+                ],
+                "summary": "Withdraw the consent",
+                "description": "Deletes the number; no more SMS are sent to it. Withdrawing when there is no number also answers 204.",
+                "operationId": "withdraw",
+                "parameters": [
+                    {
+                        "name": "X-User-Id",
+                        "in": "header",
+                        "description": "Id of the signed-in user, set by the API gateway from the token; clients do not send it",
+                        "required": true,
+                        "example": "7d3c5b1e-2f4a-4c8e-9b6d-1a2b3c4d5e6f"
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "The consent was withdrawn and the number deleted"
+                    },
+                    "401": {
+                        "description": "The request did not come through the gateway with a valid token",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/users/me/token": {
             "post": {
                 "tags": [
@@ -482,6 +642,84 @@
     },
     "components": {
         "schemas": {
+            "AlertPhoneRequest": {
+                "type": "object",
+                "description": "Mobile number for the SMS of emergency alerts, with the explicit consent of the user",
+                "properties": {
+                    "phone": {
+                        "type": "string",
+                        "description": "Peruvian mobile number in E.164",
+                        "example": "+51987654321",
+                        "minLength": 1,
+                        "pattern": "\\+519[0-9]{8}"
+                    },
+                    "smsConsent": {
+                        "type": "boolean",
+                        "description": "The user accepts to get the SMS of the emergency alerts of its buildings at this number; must be true",
+                        "example": true
+                    },
+                    "consentVersion": {
+                        "type": "string",
+                        "description": "Version of the consent text shown to the user",
+                        "example": "sms-emergencia-v1",
+                        "minLength": 1
+                    }
+                },
+                "required": [
+                    "consentVersion",
+                    "phone",
+                    "smsConsent"
+                ]
+            },
+            "AlertPhoneResponse": {
+                "type": "object",
+                "description": "The alert phone of the user, masked, and its consent",
+                "properties": {
+                    "maskedPhone": {
+                        "type": "string",
+                        "description": "The number with all but the country code and the last three digits hidden",
+                        "example": "+51******321"
+                    },
+                    "consentVersion": {
+                        "type": "string",
+                        "description": "Version of the consent text the user accepted",
+                        "example": "sms-emergencia-v1"
+                    },
+                    "consentedAt": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "When the user consented",
+                        "example": "2026-11-29T15:00:00Z"
+                    }
+                }
+            },
+            "ProblemDetail": {
+                "type": "object",
+                "properties": {
+                    "type": {
+                        "type": "string",
+                        "format": "uri"
+                    },
+                    "title": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "detail": {
+                        "type": "string"
+                    },
+                    "instance": {
+                        "type": "string",
+                        "format": "uri"
+                    },
+                    "properties": {
+                        "type": "object",
+                        "additionalProperties": {}
+                    }
+                }
+            },
             "AuthenticationResponse": {
                 "type": "object",
                 "description": "The signed-in user and its access token",
@@ -531,33 +769,6 @@
                             "type": "string",
                             "format": "uuid"
                         }
-                    }
-                }
-            },
-            "ProblemDetail": {
-                "type": "object",
-                "properties": {
-                    "type": {
-                        "type": "string",
-                        "format": "uri"
-                    },
-                    "title": {
-                        "type": "string"
-                    },
-                    "status": {
-                        "type": "integer",
-                        "format": "int32"
-                    },
-                    "detail": {
-                        "type": "string"
-                    },
-                    "instance": {
-                        "type": "string",
-                        "format": "uri"
-                    },
-                    "properties": {
-                        "type": "object",
-                        "additionalProperties": {}
                     }
                 }
             },

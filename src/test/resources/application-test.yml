@@ -1,6 +1,12 @@
 # Test profile. The datasource is the PostgreSQL container of PostgresTestContainer (@ServiceConnection);
 # the schema comes from docs/schema.sql and Hibernate only validates it (ddl-auto=validate, from application.yml).
 spring:
+  datasource:
+    hikari:
+      # Every Spring context the tests cache keeps its own pool on the one PostgreSQL container; with the default 10
+      # connections each, a dozen contexts exceed max_connections (100) and a late context fails with "too many
+      # clients already". The tests need few connections at a time.
+      maximum-pool-size: 4
   rabbitmq:
     listener:
       simple:
