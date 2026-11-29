@@ -1,5 +1,6 @@
 package com.rumi.iam.infrastructure.messaging.rabbitmq;
 
+import com.rumi.iam.domain.event.AlertContactChanged;
 import org.springframework.amqp.core.Binding;
 import org.springframework.amqp.core.BindingBuilder;
 import org.springframework.amqp.core.Queue;
@@ -9,8 +10,8 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 /**
- * Queue of IAM on the Building Management exchange. A message that cannot be applied goes to the dead letter
- * queue instead of being redelivered forever.
+ * Queues of IAM on the Building Management exchange, and the exchange where IAM publishes its own events. A message
+ * that cannot be applied goes to the dead letter queue instead of being redelivered forever.
  */
 @Configuration
 public class IamMessagingConfiguration {
@@ -22,6 +23,21 @@ public class IamMessagingConfiguration {
     public static final String RESIDENT_JOINED_ROUTING_KEY = "building-management.resident.joined";
     public static final String RESIDENT_JOINED_QUEUE = "rumi.iam.resident-joined-building";
     public static final String RESIDENT_JOINED_DLQ = RESIDENT_JOINED_QUEUE + ".dlq";
+    /** IAM declares no queues on its exchange: each consumer declares and binds its own. */
+    public static final String IAM_EXCHANGE = "rumi.iam.events";
+    public static final String ALERT_CONTACT_CHANGED_ROUTING_KEY = "iam.alert-contact.changed";
+
+    @Bean
+    public TopicExchange iamEventsExchange() {
+        return new TopicExchange(IAM_EXCHANGE, true, false);
+    }
+
+    static String routingKeyFor(String eventType) {
+        if (AlertContactChanged.EVENT_TYPE.equals(eventType)) {
+            return ALERT_CONTACT_CHANGED_ROUTING_KEY;
+        }
+        throw new IllegalArgumentException("No routing key for event type " + eventType);
+    }
 
     @Bean
     public TopicExchange buildingManagementEventsExchange() {

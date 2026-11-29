@@ -28,6 +28,12 @@ spring:
     port: ${RABBITMQ_PORT:5672}
     username: ${RABBITMQ_USERNAME:guest}
     password: ${RABBITMQ_PASSWORD:guest}
+    # The outbox relay waits for the broker to confirm each event; an event that no queue receives
+    # comes back (mandatory) and stays in the outbox until a consumer has bound its queue.
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
     listener:
       simple:
         # A failing message is retried a few times (for example, the database is briefly down); after that,
@@ -40,6 +46,23 @@ spring:
           multiplier: 2
 
 rumi:
+  messaging:
+    # true: the outbox relay publishes to RabbitMQ; false: it only logs the events (dev profile).
+    enabled: ${MESSAGING_ENABLED:true}
+  outbox:
+    relay:
+      enabled: ${OUTBOX_RELAY_ENABLED:true}
+      interval: ${OUTBOX_RELAY_INTERVAL:PT2S}
+      batch-size: 50
+      max-attempts: 10
+      initial-backoff: PT5S
+      max-backoff: PT10M
+      publish-timeout: PT5S
+    cleanup:
+      # Published and failed events are kept this long, then deleted every day at 03:00 (server time). Their
+      # payload may carry an email address (AlertContactChanged), so failed events are not kept either.
+      retention: ${OUTBOX_RETENTION:P7D}
+      cron: "0 0 3 * * *"
   security:
     jwt:
       # HS256 key shared with rumi-api-gateway. Required, at least 32 bytes; there is no default on purpose.

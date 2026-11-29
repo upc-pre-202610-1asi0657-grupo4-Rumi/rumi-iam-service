@@ -61,3 +61,28 @@ CREATE TABLE email_deliveries (
     sent_at             timestamp,
     last_error          varchar(200)
 );
+
+-- Transactional outbox (decision D3.9, same pattern as rumi-building-service). Each event is written in the same
+-- transaction as the change of the user and published later by the relay, so an event is never lost when RabbitMQ
+-- is down. Pending: published_at and failed_at are NULL. The relay locks due rows with FOR UPDATE SKIP LOCKED.
+-- The payload of AlertContactChanged carries an email address: published and failed rows are deleted after 7 days.
+CREATE TABLE outbox_events (
+    id              uuid          PRIMARY KEY,
+    event_id        uuid          NOT NULL UNIQUE,
+    aggregate_id    uuid          NOT NULL,
+    event_type      varchar(100)  NOT NULL,
+    payload         jsonb         NOT NULL,
+    occurred_at     timestamp     NOT NULL,
+    published_at    timestamp,
+    attempts        integer       NOT NULL DEFAULT 0,
+    last_error      varchar(1000),
+    next_attempt_at timestamp     NOT NULL,
+    failed_at       timestamp
+);
+
+CREATE INDEX outbox_events_pending_idx ON outbox_events (next_attempt_at)
+    WHERE published_at IS NULL AND failed_at IS NULL;
+CREATE INDEX outbox_events_published_at_idx ON outbox_events (published_at)
+    WHERE published_at IS NOT NULL;
+CREATE INDEX outbox_events_failed_at_idx ON outbox_events (failed_at)
+    WHERE failed_at IS NOT NULL;

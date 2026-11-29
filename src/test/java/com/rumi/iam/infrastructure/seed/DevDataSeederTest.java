@@ -66,7 +66,8 @@ class DevDataSeederTest {
      * Default profile (no profile active, as in Docker Compose): no demo user is created.
      */
     @Nested
-    @SpringBootTest(properties = {TEST_SECRET, "spring.rabbitmq.listener.simple.auto-startup=false"})
+    @SpringBootTest(properties = {TEST_SECRET, "spring.rabbitmq.listener.simple.auto-startup=false",
+            "rumi.outbox.relay.enabled=false"})
     @Import(PostgresTestContainer.class)
     class DefaultProfile {
 
