@@ -1,8 +1,6 @@
 package com.rumi.iam.application;
 
 import com.rumi.iam.domain.model.DevicePlatform;
-import com.rumi.iam.domain.event.AlertContactChanged;
-import com.rumi.iam.domain.event.IamEventOutbox;
 import com.rumi.iam.domain.model.DeviceToken;
 import com.rumi.iam.domain.repository.DeviceTokenRepository;
 import com.rumi.iam.domain.repository.UserRepository;
@@ -27,14 +25,14 @@ public class DeviceTokenApplicationService {
 
     private final DeviceTokenRepository deviceTokenRepository;
     private final UserRepository userRepository;
-    private final IamEventOutbox outbox;
+    private final AlertContactPublisher alertContacts;
     private final Clock clock;
 
     public DeviceTokenApplicationService(DeviceTokenRepository deviceTokenRepository, UserRepository userRepository,
-                                         IamEventOutbox outbox, Clock clock) {
+                                         AlertContactPublisher alertContacts, Clock clock) {
         this.deviceTokenRepository = deviceTokenRepository;
         this.userRepository = userRepository;
-        this.outbox = outbox;
+        this.alertContacts = alertContacts;
         this.clock = clock;
     }
 
@@ -64,9 +62,6 @@ public class DeviceTokenApplicationService {
     }
 
     private void publishContactOf(UUID userId, Instant now) {
-        userRepository.findById(userId)
-                .filter(user -> !user.getBuildingIds().isEmpty())
-                .ifPresent(user -> outbox.add(AlertContactChanged.of(
-                        user, deviceTokenRepository.findByUserId(userId), UUID.randomUUID(), now)));
+        userRepository.findById(userId).ifPresent(user -> alertContacts.publish(user, now));
     }
 }

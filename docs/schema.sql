@@ -42,6 +42,16 @@ CREATE TABLE device_tokens (
 );
 CREATE INDEX idx_device_tokens_user ON device_tokens (user_id);
 
+-- Mobile phone where the user accepted to get the SMS of the emergency alerts of its buildings (Ley 29733): one per
+-- user, only with consent. consent_version is the consent text the user accepted and consented_at when. Withdrawing
+-- the consent deletes the row. Published to Notification in AlertContactChanged; never logged whole.
+CREATE TABLE user_alert_phones (
+    user_id         uuid        PRIMARY KEY REFERENCES users (id),
+    phone           varchar(12) NOT NULL CHECK (phone ~ '^\+519[0-9]{8}$'),
+    consent_version varchar(30) NOT NULL,
+    consented_at    timestamp   NOT NULL
+);
+
 -- Integration events already applied, by eventId: a redelivered event is discarded (at-least-once delivery).
 CREATE TABLE processed_events (
     event_id     uuid         PRIMARY KEY,

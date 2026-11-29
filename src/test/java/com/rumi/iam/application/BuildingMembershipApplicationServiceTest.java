@@ -30,7 +30,8 @@ class BuildingMembershipApplicationServiceTest {
     private final RecordingIamEventOutbox outbox = new RecordingIamEventOutbox();
     private final InMemoryDeviceTokenRepository deviceTokens = new InMemoryDeviceTokenRepository();
     private final BuildingMembershipApplicationService service = new BuildingMembershipApplicationService(
-            users, processedEvents, deviceTokens, outbox, Clock.fixed(NOW, ZoneOffset.UTC));
+            users, processedEvents, new AlertContactPublisher(deviceTokens, new InMemoryAlertPhoneRepository(), outbox),
+            Clock.fixed(NOW, ZoneOffset.UTC));
 
     @Test
     void linksTheAdministratorToTheBuildingItRegistered() {
