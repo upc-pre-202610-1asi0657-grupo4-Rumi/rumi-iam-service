@@ -119,9 +119,9 @@ IAM fills `user_building_ids`, and so the `buildingIds` claim, from the events o
 
 ### Alert contact (`AlertContactChanged`)
 
-When a building is added to a user (any of the two events above), IAM publishes the address where the user gets
-the alerts of its buildings. rumi-notification-service keeps it and emails the `HIGH` and `CRITICAL` alerts of
-those buildings (task 2 of EmailSender).
+IAM publishes where the user gets the alerts of its buildings: its email and its devices (Firebase tokens).
+rumi-notification-service keeps them, emails the `HIGH` and `CRITICAL` alerts of those buildings (task 2 of
+EmailSender) and pushes them to each device (T7).
 
 | | |
 |---|---|
@@ -133,17 +133,26 @@ those buildings (task 2 of EmailSender).
 ```json
 {"eventId":"0b6f…","userId":"c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f",
  "buildingIds":["7a9b3c1d-2e4f-4b6a-8c0d-1e2f3a4b5c6d"],"email":"ana.torres@rumi.pe",
+ "devices":[{"token":"<Firebase token>","platform":"WEB","updatedAt":"2026-11-28T05:59:00Z"}],
  "occurredAt":"2026-11-28T06:00:00Z"}
 ```
 
-- It is a **snapshot**, not a delta: `buildingIds` lists all the buildings of the user. The consumer replaces what
-  it holds for the user, so a later event with fewer buildings deletes the ones that are gone. With no buildings,
-  `email` is `null` (it is not needed for anything).
-- When it is published: a user joins a building (implemented). When IAM can change an email (pending, with
-  Cognito: the new address must be verified first) or remove a resident from a building (`ResidentLeftBuilding`,
-  pending), it publishes the same event; Notification needs no change.
-- Personal data (Ley 29733): the email is shared only for the alerts. The payload is not logged (only the type and
-  the `eventId`), and the outbox rows are deleted 7 days after being published or marked as failed.
+- It is a **snapshot**, not a delta: `buildingIds` and `devices` list all the buildings and devices of the user.
+  The consumer replaces what it holds for the user, so a later event with fewer buildings or devices deletes the
+  ones that are gone. With no buildings, `email` is `null` and `devices` is empty (they are not needed for anything).
+- `updatedAt` of each device lets the consumer keep the newest owner of a token that moved between users, whatever
+  order the two events arrive in.
+- When it is published (implemented):
+  - a user joins a building (`BuildingRegistered`, `ResidentJoinedBuilding`);
+  - a member of a building registers a new device, a device that another user had (both users get an event), or a
+    known device with another platform. Refreshing a known device (`POST /api/v1/device-tokens` again, which the
+    app does on every start) publishes nothing.
+- Pending: when IAM can change an email (with Cognito: the new address must be verified first), remove a resident
+  from a building (`ResidentLeftBuilding`) or delete a device at sign-out, it publishes the same event; Notification
+  needs no change.
+- Personal data (Ley 29733): the email and the tokens are shared only for the alerts. The payload is not logged
+  (only the type and the `eventId`; `toString` leaves out the tokens), and the outbox rows are deleted 7 days after
+  being published or marked as failed.
 
 ### Outbox
 
@@ -482,18 +491,25 @@ CREATE INDEX outbox_events_published_at_idx ON outbox_events (published_at) WHER
 CREATE INDEX outbox_events_failed_at_idx ON outbox_events (failed_at) WHERE failed_at IS NOT NULL;
 ```
 
-Users linked to a building before this change have published no contact. One `AlertContactChanged` per user puts
-them in Notification (the relay sends the rows; run it once):
+Users linked to a building before this change have published no contact. One `AlertContactChanged` per user, with
+its devices, puts them in Notification (the relay sends the rows; run it once, also after T7 to send the devices
+registered before it):
 
 ```sql
 INSERT INTO outbox_events (id, event_id, aggregate_id, event_type, payload, occurred_at, attempts, next_attempt_at)
 SELECT gen_random_uuid(), c.event_id, c.user_id, 'AlertContactChanged',
        jsonb_build_object('eventId', c.event_id, 'userId', c.user_id, 'buildingIds', c.building_ids,
-                          'email', c.email, 'occurredAt', to_char(c.now_utc, 'YYYY-MM-DD"T"HH24:MI:SS"Z"')),
+                          'email', c.email, 'devices', c.devices,
+                          'occurredAt', to_char(c.now_utc, 'YYYY-MM-DD"T"HH24:MI:SS"Z"')),
        c.now_utc, 0, c.now_utc
 FROM (SELECT u.id AS user_id, u.email, gen_random_uuid() AS event_id, now() AT TIME ZONE 'UTC' AS now_utc,
              (SELECT jsonb_agg(b.building_id ORDER BY b.building_id)
-              FROM user_building_ids b WHERE b.user_id = u.id) AS building_ids
+              FROM user_building_ids b WHERE b.user_id = u.id) AS building_ids,
+             (SELECT coalesce(jsonb_agg(jsonb_build_object(
+                         'token', d.token, 'platform', d.platform,
+                         'updatedAt', to_char(d.updated_at, 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'))
+                         ORDER BY d.registered_at, d.id), '[]'::jsonb)
+              FROM device_tokens d WHERE d.user_id = u.id) AS devices
       FROM users u
       WHERE EXISTS (SELECT 1 FROM user_building_ids b WHERE b.user_id = u.id)) c;
 ```
