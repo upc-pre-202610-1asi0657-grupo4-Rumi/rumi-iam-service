@@ -19,6 +19,11 @@ class InMemoryDeviceTokenRepository implements DeviceTokenRepository {
     }
 
     @Override
+    public List<DeviceToken> findByUserId(UUID userId) {
+        return devices.values().stream().filter(device -> device.belongsTo(userId)).toList();
+    }
+
+    @Override
     public DeviceToken save(DeviceToken deviceToken) {
         devices.put(deviceToken.getId(), deviceToken);
         return deviceToken;

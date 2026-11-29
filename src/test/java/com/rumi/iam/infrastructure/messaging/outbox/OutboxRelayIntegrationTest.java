@@ -101,7 +101,7 @@ class OutboxRelayIntegrationTest {
     void storesTheEventAsJsonOnlyInsideATransaction() {
         UUID userId = UUID.randomUUID();
         AlertContactChanged event = new AlertContactChanged(
-                UUID.randomUUID(), userId, List.of(BUILDING_ID), "ana@rumi.pe", START);
+                UUID.randomUUID(), userId, List.of(BUILDING_ID), "ana@rumi.pe", List.of(), START);
 
         assertThatThrownBy(() -> outbox.add(event)).isInstanceOf(IllegalTransactionStateException.class);
         assertThat(outboxEvents.count()).isZero();
@@ -204,7 +204,7 @@ class OutboxRelayIntegrationTest {
     private void store(UUID userId) {
         new TransactionTemplate(transactionManager).executeWithoutResult(status -> outbox.add(
                 new AlertContactChanged(UUID.randomUUID(), userId, List.of(BUILDING_ID), "ana@rumi.pe",
-                        clock.instant())));
+                        List.of(), clock.instant())));
     }
 
     private OutboxEventJpaEntity onlyEvent() {

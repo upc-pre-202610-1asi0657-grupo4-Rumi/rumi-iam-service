@@ -1,6 +1,9 @@
 package com.rumi.iam.application;
 
 import com.rumi.iam.UserFixtures;
+import com.rumi.iam.domain.event.AlertContactChanged;
+import com.rumi.iam.domain.model.DevicePlatform;
+import com.rumi.iam.domain.model.DeviceToken;
 import com.rumi.iam.domain.model.EmailAddress;
 import com.rumi.iam.domain.model.Role;
 import com.rumi.iam.domain.model.User;
@@ -25,8 +28,9 @@ class BuildingMembershipApplicationServiceTest {
 
     private final InMemoryProcessedEventRepository processedEvents = new InMemoryProcessedEventRepository();
     private final RecordingIamEventOutbox outbox = new RecordingIamEventOutbox();
+    private final InMemoryDeviceTokenRepository deviceTokens = new InMemoryDeviceTokenRepository();
     private final BuildingMembershipApplicationService service = new BuildingMembershipApplicationService(
-            users, processedEvents, outbox, Clock.fixed(NOW, ZoneOffset.UTC));
+            users, processedEvents, deviceTokens, outbox, Clock.fixed(NOW, ZoneOffset.UTC));
 
     @Test
     void linksTheAdministratorToTheBuildingItRegistered() {
@@ -52,6 +56,18 @@ class BuildingMembershipApplicationServiceTest {
             assertThat(event.occurredAt()).isEqualTo(NOW);
             assertThat(event.eventId()).isNotNull();
         });
+    }
+
+    @Test
+    void theAlertContactCarriesTheDevicesTheUserAlreadyRegistered() {
+        users.save(UserFixtures.administrator());
+        deviceTokens.save(DeviceToken.register(UUID.randomUUID(), UserFixtures.USER_ID, "fcm-token-of-the-phone",
+                DevicePlatform.ANDROID, NOW));
+
+        service.linkAdministrator(UUID.randomUUID(), BUILDING_ID, UserFixtures.USER_ID);
+
+        assertThat(outbox.events).singleElement().satisfies(event -> assertThat(event.devices())
+                .extracting(AlertContactChanged.Device::token).containsExactly("fcm-token-of-the-phone"));
     }
 
     @Test

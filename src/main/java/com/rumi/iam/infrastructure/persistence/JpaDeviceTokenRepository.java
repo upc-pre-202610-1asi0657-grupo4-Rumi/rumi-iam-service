@@ -4,7 +4,9 @@ import com.rumi.iam.domain.model.DeviceToken;
 import com.rumi.iam.domain.repository.DeviceTokenRepository;
 import org.springframework.stereotype.Repository;
 
+import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 @Repository
 public class JpaDeviceTokenRepository implements DeviceTokenRepository {
@@ -18,6 +20,13 @@ public class JpaDeviceTokenRepository implements DeviceTokenRepository {
     @Override
     public Optional<DeviceToken> findByToken(String token) {
         return springDataRepository.findByToken(token).map(this::toDomain);
+    }
+
+    @Override
+    public List<DeviceToken> findByUserId(UUID userId) {
+        return springDataRepository.findByUserIdOrderByRegisteredAtAscIdAsc(userId).stream()
+                .map(this::toDomain)
+                .toList();
     }
 
     /**
