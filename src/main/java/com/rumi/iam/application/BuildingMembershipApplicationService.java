@@ -1,5 +1,7 @@
 package com.rumi.iam.application;
 
+import com.rumi.iam.domain.event.AlertContactChanged;
+import com.rumi.iam.domain.event.IamEventOutbox;
 import com.rumi.iam.domain.model.Role;
 import com.rumi.iam.domain.model.User;
 import com.rumi.iam.domain.repository.ProcessedEventRepository;
@@ -8,11 +10,15 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
+import java.time.Instant;
 import java.util.UUID;
 
 /**
  * Links users to their buildings from the events of Building Management. Idempotent twice over: an eventId that
  * was already applied is discarded, and linking a building the user already has changes nothing.
+ * <p>
+ * A new link also stores AlertContactChanged in the outbox, in the same transaction, so that Notification emails
+ * the alerts of the building to the user.
  */
 @Service
 public class BuildingMembershipApplicationService {
@@ -22,12 +28,15 @@ public class BuildingMembershipApplicationService {
 
     private final UserRepository userRepository;
     private final ProcessedEventRepository processedEvents;
+    private final IamEventOutbox outbox;
     private final Clock clock;
 
     public BuildingMembershipApplicationService(UserRepository userRepository,
-                                                ProcessedEventRepository processedEvents, Clock clock) {
+                                                ProcessedEventRepository processedEvents, IamEventOutbox outbox,
+                                                Clock clock) {
         this.userRepository = userRepository;
         this.processedEvents = processedEvents;
+        this.outbox = outbox;
         this.clock = clock;
     }
 
@@ -62,10 +71,12 @@ public class BuildingMembershipApplicationService {
         if (user.getRole() != expectedRole) {
             throw new MembershipRejectedException("User " + userId + " is not " + article(expectedRole));
         }
+        Instant now = clock.instant();
         if (!user.belongsTo(buildingId)) {
-            userRepository.save(user.linkBuilding(buildingId));
+            User linked = userRepository.save(user.linkBuilding(buildingId));
+            outbox.add(AlertContactChanged.of(linked, UUID.randomUUID(), now));
         }
-        processedEvents.markProcessed(eventId, eventType, clock.instant());
+        processedEvents.markProcessed(eventId, eventType, now);
         return true;
     }
 
