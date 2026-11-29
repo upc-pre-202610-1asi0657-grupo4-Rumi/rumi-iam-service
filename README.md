@@ -487,15 +487,15 @@ them in Notification (the relay sends the rows; run it once):
 
 ```sql
 INSERT INTO outbox_events (id, event_id, aggregate_id, event_type, payload, occurred_at, attempts, next_attempt_at)
-SELECT gen_random_uuid(), e.event_id, u.id, 'AlertContactChanged',
-       jsonb_build_object('eventId', e.event_id, 'userId', u.id,
-                          'buildingIds', (SELECT jsonb_agg(b.building_id ORDER BY b.building_id)
-                                          FROM user_building_ids b WHERE b.user_id = u.id),
-                          'email', u.email,
-                          'occurredAt', to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')),
-       now() AT TIME ZONE 'UTC', 0, now() AT TIME ZONE 'UTC'
-FROM users u CROSS JOIN LATERAL (SELECT gen_random_uuid() AS event_id) e
-WHERE EXISTS (SELECT 1 FROM user_building_ids b WHERE b.user_id = u.id);
+SELECT gen_random_uuid(), c.event_id, c.user_id, 'AlertContactChanged',
+       jsonb_build_object('eventId', c.event_id, 'userId', c.user_id, 'buildingIds', c.building_ids,
+                          'email', c.email, 'occurredAt', to_char(c.now_utc, 'YYYY-MM-DD"T"HH24:MI:SS"Z"')),
+       c.now_utc, 0, c.now_utc
+FROM (SELECT u.id AS user_id, u.email, gen_random_uuid() AS event_id, now() AT TIME ZONE 'UTC' AS now_utc,
+             (SELECT jsonb_agg(b.building_id ORDER BY b.building_id)
+              FROM user_building_ids b WHERE b.user_id = u.id) AS building_ids
+      FROM users u
+      WHERE EXISTS (SELECT 1 FROM user_building_ids b WHERE b.user_id = u.id)) c;
 ```
 
 ## Test
