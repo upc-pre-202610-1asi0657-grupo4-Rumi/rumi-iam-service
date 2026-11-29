@@ -19,3 +19,4 @@ Feature: Resident membership
     And the same ResidentJoinedBuilding event is delivered again
     Then the user belongs only to the building "7a9b3c1d-2e4f-4b6a-8c0d-1e2f3a4b5c6d"
     And the event is recorded once as processed
+    And IAM stores one AlertContactChanged event for the user with the building "7a9b3c1d-2e4f-4b6a-8c0d-1e2f3a4b5c6d"

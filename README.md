@@ -117,6 +117,49 @@ IAM fills `user_building_ids`, and so the `buildingIds` claim, from the events o
   failures are retried 3 times (1 s, 2 s) before going there.
 - With the `dev` profile there is no RabbitMQ: the listener does not start, and the demo users come already linked.
 
+### Alert contact (`AlertContactChanged`)
+
+When a building is added to a user (any of the two events above), IAM publishes the address where the user gets
+the alerts of its buildings. rumi-notification-service keeps it and emails the `HIGH` and `CRITICAL` alerts of
+those buildings (task 2 of EmailSender).
+
+| | |
+|---|---|
+| Exchange | `rumi.iam.events` (topic, durable). IAM declares no queue on it: each consumer declares and binds its own |
+| Routing key | `iam.alert-contact.changed` |
+| Message | JSON, `messageId` = `eventId`, `type` = `AlertContactChanged`, no Java type headers |
+| Delivery | At least once, through the outbox; consumers discard an `eventId` (or an older `occurredAt`) already applied |
+
+```json
+{"eventId":"0b6f…","userId":"c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f",
+ "buildingIds":["7a9b3c1d-2e4f-4b6a-8c0d-1e2f3a4b5c6d"],"email":"ana.torres@rumi.pe",
+ "occurredAt":"2026-11-28T06:00:00Z"}
+```
+
+- It is a **snapshot**, not a delta: `buildingIds` lists all the buildings of the user. The consumer replaces what
+  it holds for the user, so a later event with fewer buildings deletes the ones that are gone. With no buildings,
+  `email` is `null` (it is not needed for anything).
+- When it is published: a user joins a building (implemented). When IAM can change an email (pending, with
+  Cognito: the new address must be verified first) or remove a resident from a building (`ResidentLeftBuilding`,
+  pending), it publishes the same event; Notification needs no change.
+- Personal data (Ley 29733): the email is shared only for the alerts. The payload is not logged (only the type and
+  the `eventId`), and the outbox rows are deleted 7 days after being published or marked as failed.
+
+### Outbox
+
+IAM publishes its events through a transactional outbox (decision D3.9), the same pattern as rumi-building-service,
+copied instead of shared so that each service deploys on its own:
+
+- The event is written to `outbox_events` in the transaction that links the building: both are stored or neither.
+- A relay (`rumi.outbox.relay.*`, every 2 s, 50 events per run) locks due rows with `FOR UPDATE SKIP LOCKED`, so
+  several instances never publish the same row, and publishes each one with publisher confirms as a `mandatory`
+  message: if no queue is bound yet (Notification has not started once), the event stays in the outbox.
+- A failure is retried with exponential backoff (5 s doubling up to 10 min). After 10 attempts the event is marked
+  as failed and logged with its type and `eventId`.
+- Every day at 03:00 published **and failed** events older than 7 days (`OUTBOX_RETENTION`) are deleted. Building
+  keeps failed events for inspection; IAM does not, because their payload carries an email.
+- With the `dev` profile (`rumi.messaging.enabled=false`) the relay only logs the events.
+
 ### Token reissue
 
 The building appears in the token only after IAM has processed the event, a moment after `POST /api/v1/buildings`
@@ -300,6 +343,9 @@ With PostgreSQL and RabbitMQ (default profile): create `iamdb` and apply [`docs/
 | `PASSWORD_RESET_TTL` | `PT30M` (`rumi.password-reset.ttl`): how long a reset link works |
 | `PASSWORD_RESET_MAX_PER_HOUR` | `3` (`rumi.password-reset.max-requests-per-hour`): reset emails per user per hour |
 | `EMAIL_PROVIDER`, `EMAIL_FROM`, `SMTP_*`, `AWS_REGION`, `SES_CONFIGURATION_SET` | see "Integración con Amazon SES" |
+| `MESSAGING_ENABLED` | `true` (`rumi.messaging.enabled`): `false` only logs the outbox events (dev profile) |
+| `OUTBOX_RELAY_ENABLED` / `OUTBOX_RELAY_INTERVAL` | `true` / `PT2S` (`rumi.outbox.relay.*`) |
+| `OUTBOX_RETENTION` | `P7D` (`rumi.outbox.cleanup.retention`): published and failed events are deleted after it |
 | `TOKEN_REISSUE_MAX_SESSION_AGE` | `PT12H` (`rumi.security.token-reissue.max-session-age`): reissue limit after the sign-in |
 | `RABBITMQ_HOST` / `RABBITMQ_PORT` | `localhost` / `5672` |
 | `RABBITMQ_USERNAME` / `RABBITMQ_PASSWORD` | `guest` / `guest` |
@@ -414,6 +460,44 @@ CREATE TABLE email_deliveries (
 );
 ```
 
+Also for task 2 of EmailSender (alert emails):
+
+```sql
+CREATE TABLE outbox_events (
+    id              uuid          PRIMARY KEY,
+    event_id        uuid          NOT NULL UNIQUE,
+    aggregate_id    uuid          NOT NULL,
+    event_type      varchar(100)  NOT NULL,
+    payload         jsonb         NOT NULL,
+    occurred_at     timestamp     NOT NULL,
+    published_at    timestamp,
+    attempts        integer       NOT NULL DEFAULT 0,
+    last_error      varchar(1000),
+    next_attempt_at timestamp     NOT NULL,
+    failed_at       timestamp
+);
+CREATE INDEX outbox_events_pending_idx ON outbox_events (next_attempt_at)
+    WHERE published_at IS NULL AND failed_at IS NULL;
+CREATE INDEX outbox_events_published_at_idx ON outbox_events (published_at) WHERE published_at IS NOT NULL;
+CREATE INDEX outbox_events_failed_at_idx ON outbox_events (failed_at) WHERE failed_at IS NOT NULL;
+```
+
+Users linked to a building before this change have published no contact. One `AlertContactChanged` per user puts
+them in Notification (the relay sends the rows; run it once):
+
+```sql
+INSERT INTO outbox_events (id, event_id, aggregate_id, event_type, payload, occurred_at, attempts, next_attempt_at)
+SELECT gen_random_uuid(), e.event_id, u.id, 'AlertContactChanged',
+       jsonb_build_object('eventId', e.event_id, 'userId', u.id,
+                          'buildingIds', (SELECT jsonb_agg(b.building_id ORDER BY b.building_id)
+                                          FROM user_building_ids b WHERE b.user_id = u.id),
+                          'email', u.email,
+                          'occurredAt', to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')),
+       now() AT TIME ZONE 'UTC', 0, now() AT TIME ZONE 'UTC'
+FROM users u CROSS JOIN LATERAL (SELECT gen_random_uuid() AS event_id) e
+WHERE EXISTS (SELECT 1 FROM user_building_ids b WHERE b.user_id = u.id);
+```
+
 ## Test
 
 ```sh
@@ -431,14 +515,17 @@ build fails if the schema and the JPA entities disagree. `src/test/resources/doc
 
 The tests send no real email: `fake` is the default, and the SMTP tests use GreenMail in process.
 
-The tests do not need the RabbitMQ of Docker Compose: the listener is off in the `test` profile, and
-`BuildingRegisteredSubscriberIntegrationTest` starts its own RabbitMQ container.
+The tests do not need the RabbitMQ of Docker Compose: the listener and the outbox relay are off in the `test`
+profile, and `BuildingRegisteredSubscriberIntegrationTest`, `ResidentJoinedBuildingSubscriberIntegrationTest` and
+`RabbitOutboxPublisherTest` start their own RabbitMQ container. `OutboxRelayIntegrationTest` runs the relay on
+PostgreSQL (`FOR UPDATE SKIP LOCKED`, backoff, cleanup).
 
 ## Structure
 
 ```
 com.rumi.iam
 ├── domain
+│   ├── event          AlertContactChanged, IamEventOutbox port
 │   ├── model          User (aggregate root), PasswordResetToken, DeviceToken, DevicePlatform, Role,
 │   │                  EmailAddress, PasswordPolicy, EmailDelivery
 │   ├── repository     UserRepository, PasswordResetTokenRepository, DeviceTokenRepository,
@@ -449,7 +536,8 @@ com.rumi.iam
 │                      DeviceTokenApplicationService, BuildingMembershipApplicationService,
 │                      TokenReissueApplicationService, EmailDeliveryService (idempotency, retries)
 └── infrastructure     OpenAPI configuration
-    ├── messaging      RabbitMQ queue, dead letter queue and BuildingRegistered listener
+    ├── messaging      RabbitMQ queues, dead letter queues and listeners of Building events; outbox (JPA,
+    │                  relay, cleanup) and RabbitMQ publisher with confirms on rumi.iam.events
     ├── persistence    JPA entities and repositories
     ├── security       BCrypt hasher, JWT issuer and reader, SHA-256 reset token generator, properties
     ├── seed           demo users of the dev profile
@@ -464,6 +552,6 @@ com.rumi.iam
 - Remove a resident from a building (`ResidentLeftBuilding`, pending).
 - Add `GET /api/v1/users/{id}`, then return a `Location` header from sign-up.
 - Bounce and complaint handling for SES (configuration set and SNS).
-- Publish the contact of each user by outbox for the alert emails of Notification (task 2 of EmailSender).
+- Change the email with verification of the new address (with Cognito); it publishes `AlertContactChanged`.
 - `DELETE /api/v1/device-tokens/{id}` to unregister a device at sign-out.
 - Token revocation with a `tokenVersion` per user, also for tokens issued before a password reset.

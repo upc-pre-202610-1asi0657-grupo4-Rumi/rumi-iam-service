@@ -21,9 +21,12 @@ class BuildingMembershipApplicationServiceTest {
     private static final UUID OTHER_BUILDING_ID = UUID.fromString("1f2e3d4c-5b6a-4978-8695-a4b3c2d1e0f9");
 
     private final InMemoryUserRepository users = new InMemoryUserRepository();
+    private static final Instant NOW = Instant.parse("2026-11-28T06:00:00Z");
+
     private final InMemoryProcessedEventRepository processedEvents = new InMemoryProcessedEventRepository();
+    private final RecordingIamEventOutbox outbox = new RecordingIamEventOutbox();
     private final BuildingMembershipApplicationService service = new BuildingMembershipApplicationService(
-            users, processedEvents, Clock.fixed(Instant.parse("2026-11-28T06:00:00Z"), ZoneOffset.UTC));
+            users, processedEvents, outbox, Clock.fixed(NOW, ZoneOffset.UTC));
 
     @Test
     void linksTheAdministratorToTheBuildingItRegistered() {
@@ -37,6 +40,35 @@ class BuildingMembershipApplicationServiceTest {
     }
 
     @Test
+    void aNewLinkStoresTheAlertContactWithAllTheBuildingsOfTheUser() {
+        users.save(UserFixtures.administrator().linkBuilding(OTHER_BUILDING_ID));
+
+        service.linkAdministrator(UUID.randomUUID(), BUILDING_ID, UserFixtures.USER_ID);
+
+        assertThat(outbox.events).singleElement().satisfies(event -> {
+            assertThat(event.userId()).isEqualTo(UserFixtures.USER_ID);
+            assertThat(event.buildingIds()).containsExactlyInAnyOrder(BUILDING_ID, OTHER_BUILDING_ID);
+            assertThat(event.email()).isEqualTo(UserFixtures.EMAIL);
+            assertThat(event.occurredAt()).isEqualTo(NOW);
+            assertThat(event.eventId()).isNotNull();
+        });
+    }
+
+    @Test
+    void aResidentWhoJoinsGetsItsAlertContactStoredToo() {
+        UUID residentId = UUID.randomUUID();
+        users.save(resident(residentId));
+
+        service.linkResident(UUID.randomUUID(), BUILDING_ID, residentId);
+
+        assertThat(outbox.events).singleElement().satisfies(event -> {
+            assertThat(event.userId()).isEqualTo(residentId);
+            assertThat(event.buildingIds()).containsExactly(BUILDING_ID);
+            assertThat(event.email()).isEqualTo("luis." + residentId + "@rumi.pe");
+        });
+    }
+
+    @Test
     void anEventDeliveredAgainIsDiscardedByItsEventId() {
         users.save(UserFixtures.administrator());
         UUID eventId = UUID.randomUUID();
@@ -47,6 +79,7 @@ class BuildingMembershipApplicationServiceTest {
 
         assertThat(users.findById(UserFixtures.USER_ID).orElseThrow().getBuildingIds()).containsExactly(BUILDING_ID);
         assertThat(processedEvents.processed).hasSize(1);
+        assertThat(outbox.events).hasSize(1);
     }
 
     @Test
@@ -56,6 +89,7 @@ class BuildingMembershipApplicationServiceTest {
         assertThat(service.linkAdministrator(UUID.randomUUID(), BUILDING_ID, UserFixtures.USER_ID)).isTrue();
 
         assertThat(users.findById(UserFixtures.USER_ID).orElseThrow().getBuildingIds()).containsExactly(BUILDING_ID);
+        assertThat(outbox.events).as("nothing changed, so nothing to publish").isEmpty();
     }
 
     @Test
@@ -66,6 +100,7 @@ class BuildingMembershipApplicationServiceTest {
                 .isInstanceOf(MembershipRejectedException.class)
                 .hasMessage("User " + UserFixtures.USER_ID + " does not exist");
         assertThat(processedEvents.processed).isEmpty();
+        assertThat(outbox.events).isEmpty();
     }
 
     @Test

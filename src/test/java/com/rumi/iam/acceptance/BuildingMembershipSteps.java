@@ -1,6 +1,7 @@
 package com.rumi.iam.acceptance;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.rumi.iam.MutableClock;
 import com.rumi.iam.infrastructure.messaging.rabbitmq.BuildingRegisteredSubscriber;
 import com.rumi.iam.infrastructure.messaging.rabbitmq.ResidentJoinedBuildingSubscriber;
@@ -20,6 +21,7 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -157,6 +159,19 @@ public class BuildingMembershipSteps {
     public void theUserBelongsOnlyTo(String buildingId) {
         assertThat(users.findById(UUID.fromString(userId)).orElseThrow().getBuildingIds())
                 .containsExactly(UUID.fromString(buildingId));
+    }
+
+    @And("IAM stores one AlertContactChanged event for the user with the building {string}")
+    public void iamStoresOneAlertContactChanged(String buildingId) throws Exception {
+        List<String> payloads = jdbcTemplate.queryForList(
+                "SELECT payload::text FROM outbox_events WHERE event_type = 'AlertContactChanged' AND aggregate_id = ?",
+                String.class, UUID.fromString(userId));
+        assertThat(payloads).hasSize(1);
+        JsonNode event = new ObjectMapper().readTree(payloads.getFirst());
+        assertThat(event.path("userId").asText()).isEqualTo(userId);
+        assertThat(event.path("buildingIds")).hasSize(1);
+        assertThat(event.path("buildingIds").get(0).asText()).isEqualTo(buildingId);
+        assertThat(event.path("email").asText()).isNotBlank();
     }
 
     @And("the event is recorded once as processed")

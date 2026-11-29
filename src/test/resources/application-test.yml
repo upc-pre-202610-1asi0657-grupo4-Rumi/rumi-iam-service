@@ -8,6 +8,10 @@ spring:
         auto-startup: false
 
 rumi:
+  outbox:
+    relay:
+      # The tests call the relay and the cleanup themselves.
+      enabled: false
   security:
     jwt:
       # Test-only key. Fake on purpose: never use it outside the tests.
