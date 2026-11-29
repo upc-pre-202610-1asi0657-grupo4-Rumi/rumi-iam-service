@@ -4,6 +4,7 @@ import com.rumi.iam.domain.event.AlertContactChanged;
 import com.rumi.iam.domain.event.IamEventOutbox;
 import com.rumi.iam.domain.model.Role;
 import com.rumi.iam.domain.model.User;
+import com.rumi.iam.domain.repository.DeviceTokenRepository;
 import com.rumi.iam.domain.repository.ProcessedEventRepository;
 import com.rumi.iam.domain.repository.UserRepository;
 import org.springframework.stereotype.Service;
@@ -17,8 +18,8 @@ import java.util.UUID;
  * Links users to their buildings from the events of Building Management. Idempotent twice over: an eventId that
  * was already applied is discarded, and linking a building the user already has changes nothing.
  * <p>
- * A new link also stores AlertContactChanged in the outbox, in the same transaction, so that Notification emails
- * the alerts of the building to the user.
+ * A new link also stores AlertContactChanged (email, devices and buildings) in the outbox, in the same transaction,
+ * so that Notification emails and pushes the alerts of the building to the user.
  */
 @Service
 public class BuildingMembershipApplicationService {
@@ -28,14 +29,17 @@ public class BuildingMembershipApplicationService {
 
     private final UserRepository userRepository;
     private final ProcessedEventRepository processedEvents;
+    private final DeviceTokenRepository deviceTokens;
     private final IamEventOutbox outbox;
     private final Clock clock;
 
     public BuildingMembershipApplicationService(UserRepository userRepository,
-                                                ProcessedEventRepository processedEvents, IamEventOutbox outbox,
+                                                ProcessedEventRepository processedEvents,
+                                                DeviceTokenRepository deviceTokens, IamEventOutbox outbox,
                                                 Clock clock) {
         this.userRepository = userRepository;
         this.processedEvents = processedEvents;
+        this.deviceTokens = deviceTokens;
         this.outbox = outbox;
         this.clock = clock;
     }
@@ -74,7 +78,7 @@ public class BuildingMembershipApplicationService {
         Instant now = clock.instant();
         if (!user.belongsTo(buildingId)) {
             User linked = userRepository.save(user.linkBuilding(buildingId));
-            outbox.add(AlertContactChanged.of(linked, UUID.randomUUID(), now));
+            outbox.add(AlertContactChanged.of(linked, deviceTokens.findByUserId(userId), UUID.randomUUID(), now));
         }
         processedEvents.markProcessed(eventId, eventType, now);
         return true;
