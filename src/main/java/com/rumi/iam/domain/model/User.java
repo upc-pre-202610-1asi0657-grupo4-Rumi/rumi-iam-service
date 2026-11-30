@@ -8,7 +8,9 @@ import java.util.UUID;
 
 /**
  * A user of Rumi, root of the aggregate that also holds its {@link PasswordResetToken}s and {@link DeviceToken}s.
- * Only the hash of the password is ever held here.
+ * Only the hash of the password is ever held here. Its {@link AccountState} says whether it may sign in and which
+ * version of tokens is valid: raising the version (revoking the sessions, suspending, expiring) makes every token
+ * already issued stop working at the gateway.
  */
 public final class User {
 
@@ -21,9 +23,17 @@ public final class User {
     private final Role role;
     private final Set<UUID> buildingIds;
     private final Instant createdAt;
+    private final AccountState account;
 
+    /** An active user that never signed in. */
     public User(UUID id, EmailAddress email, String fullName, String passwordHash, Role role,
                 Set<UUID> buildingIds, Instant createdAt) {
+        this(id, email, fullName, passwordHash, role, buildingIds, createdAt, AccountState.active());
+    }
+
+    @SuppressWarnings("java:S107")
+    public User(UUID id, EmailAddress email, String fullName, String passwordHash, Role role,
+                Set<UUID> buildingIds, Instant createdAt, AccountState account) {
         this.id = Objects.requireNonNull(id, "User id is required");
         this.email = Objects.requireNonNull(email, "User email is required");
         this.fullName = requireFullName(fullName);
@@ -31,6 +41,39 @@ public final class User {
         this.role = Objects.requireNonNull(role, "User role is required");
         this.buildingIds = buildingIds == null ? Set.of() : Set.copyOf(buildingIds);
         this.createdAt = Objects.requireNonNull(createdAt, "User creation time is required");
+        this.account = Objects.requireNonNull(account, "Account state is required");
+        if ((role == Role.PLATFORM_ADMIN) != (account.platformAdminSlot() != null)) {
+            throw new IllegalArgumentException("A platform administrator, and only one, takes a slot (1 or 2)");
+        }
+        if ((role == Role.PLATFORM_SUPPORT) != (account.accessExpiresAt() != null)) {
+            throw new IllegalArgumentException("A platform support account, and only one, has an access expiry date");
+        }
+        if (role.isPlatform() && !this.buildingIds.isEmpty()) {
+            throw new IllegalArgumentException("The staff of Rumi belongs to no building");
+        }
+    }
+
+    /**
+     * A PLATFORM_ADMIN ("Admin Rumi") in one of the two slots. Never created by sign-up: only by the bootstrap of the
+     * service.
+     */
+    public static User registerPlatformAdmin(UUID id, EmailAddress email, String fullName, String passwordHash,
+                                             int slot, Instant createdAt) {
+        return new User(id, email, fullName, passwordHash, Role.PLATFORM_ADMIN, Set.of(), createdAt,
+                new AccountState(UserStatus.ACTIVE, 0, null, null, slot));
+    }
+
+    /**
+     * A PLATFORM_SUPPORT ("Soporte Rumi") account, which may be used until {@code accessExpiresAt}.
+     */
+    public static User registerPlatformSupport(UUID id, EmailAddress email, String fullName, String passwordHash,
+                                               Instant accessExpiresAt, Instant createdAt) {
+        Objects.requireNonNull(accessExpiresAt, "A support account needs an access expiry date");
+        if (!accessExpiresAt.isAfter(createdAt)) {
+            throw new IllegalArgumentException("The access of a support account must end in the future");
+        }
+        return new User(id, email, fullName, passwordHash, Role.PLATFORM_SUPPORT, Set.of(), createdAt,
+                new AccountState(UserStatus.ACTIVE, 0, null, accessExpiresAt, null));
     }
 
     /**
@@ -54,7 +97,7 @@ public final class User {
      * Returns the same user with a new password hash (US03). The user itself is not changed.
      */
     public User withPasswordHash(String newPasswordHash) {
-        return new User(id, email, fullName, newPasswordHash, role, buildingIds, createdAt);
+        return new User(id, email, fullName, newPasswordHash, role, buildingIds, createdAt, account);
     }
 
     /**
@@ -65,7 +108,69 @@ public final class User {
         Objects.requireNonNull(buildingId, "Building id is required");
         Set<UUID> linked = new HashSet<>(buildingIds);
         linked.add(buildingId);
-        return new User(id, email, fullName, passwordHash, role, linked, createdAt);
+        return new User(id, email, fullName, passwordHash, role, linked, createdAt, account);
+    }
+
+    /**
+     * The status that applies at {@code now}: an ACTIVE support account past its access expiry date is EXPIRED even
+     * before the expiry job marks it.
+     */
+    public UserStatus statusAt(Instant now) {
+        if (account.status() == UserStatus.ACTIVE && account.accessExpiresAt() != null
+                && !now.isBefore(account.accessExpiresAt())) {
+            return UserStatus.EXPIRED;
+        }
+        return account.status();
+    }
+
+    /** Whether the user may sign in and keep its tokens at {@code now}. */
+    public boolean isActiveAt(Instant now) {
+        return statusAt(now) == UserStatus.ACTIVE;
+    }
+
+    /** The same user after a password sign-in at {@code now}. */
+    public User signedInAt(Instant now) {
+        return with(account.withLastLogin(now));
+    }
+
+    /** The same user with a new token version: every token already issued stops working. */
+    public User revokeSessions() {
+        return with(account.withNewTokenVersion());
+    }
+
+    /** Suspended by a PLATFORM_ADMIN; its tokens stop working at once. */
+    public User suspend() {
+        if (account.status() == UserStatus.SUSPENDED) {
+            throw new IllegalStateException("The user is already suspended");
+        }
+        requireNotDeleted();
+        return with(account.withStatus(UserStatus.SUSPENDED).withNewTokenVersion());
+    }
+
+    /** Active again after a suspension. */
+    public User reactivate() {
+        if (account.status() != UserStatus.SUSPENDED) {
+            throw new IllegalStateException("Only a suspended user can be reactivated");
+        }
+        return with(account.withStatus(UserStatus.ACTIVE));
+    }
+
+    /** A support account whose access ended; its tokens stop working at once. */
+    public User expire() {
+        if (role != Role.PLATFORM_SUPPORT || account.status() != UserStatus.ACTIVE) {
+            throw new IllegalStateException("Only an active support account expires");
+        }
+        return with(account.withStatus(UserStatus.EXPIRED).withNewTokenVersion());
+    }
+
+    private void requireNotDeleted() {
+        if (account.status() == UserStatus.DELETED) {
+            throw new IllegalStateException("The user was deleted");
+        }
+    }
+
+    private User with(AccountState newAccount) {
+        return new User(id, email, fullName, passwordHash, role, buildingIds, createdAt, newAccount);
     }
 
     public boolean belongsTo(UUID buildingId) {
@@ -98,6 +203,10 @@ public final class User {
 
     public Instant getCreatedAt() {
         return createdAt;
+    }
+
+    public AccountState getAccount() {
+        return account;
     }
 
     @Override

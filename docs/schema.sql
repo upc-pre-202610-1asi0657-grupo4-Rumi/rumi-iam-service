@@ -7,8 +7,21 @@ CREATE TABLE users (
     email         varchar(254) NOT NULL UNIQUE,
     full_name     varchar(100) NOT NULL,
     password_hash varchar(60)  NOT NULL,
-    role          varchar(20)  NOT NULL CHECK (role IN ('ADMINISTRATOR', 'RESIDENT')),
-    created_at    timestamp    NOT NULL
+    role          varchar(20)  NOT NULL
+        CHECK (role IN ('ADMINISTRATOR', 'RESIDENT', 'PLATFORM_ADMIN', 'PLATFORM_SUPPORT')),
+    created_at    timestamp    NOT NULL,
+    -- Account (T10a). Only ACTIVE users get tokens. token_version is the tv claim of every valid token: raising it
+    -- (revoking the sessions, suspending, expiring) makes the tokens already issued stop working at the gateway.
+    status              varchar(20) NOT NULL DEFAULT 'ACTIVE'
+        CHECK (status IN ('PENDING_ACTIVATION', 'ACTIVE', 'SUSPENDED', 'EXPIRED', 'DELETED')),
+    token_version       integer     NOT NULL DEFAULT 0 CHECK (token_version >= 0),
+    last_login_at       timestamp,
+    -- A PLATFORM_SUPPORT account may be used until this date, and only it has one.
+    access_expires_at   timestamp,
+    -- A PLATFORM_ADMIN takes slot 1 or 2 and only it has one: never more than two platform administrators.
+    platform_admin_slot smallint    UNIQUE CHECK (platform_admin_slot IN (1, 2)),
+    CHECK ((role = 'PLATFORM_ADMIN') = (platform_admin_slot IS NOT NULL)),
+    CHECK ((role = 'PLATFORM_SUPPORT') = (access_expires_at IS NOT NULL))
 );
 
 -- Buildings a user belongs to; copied into the buildingIds claim of the token. Filled from the BuildingRegistered
@@ -51,6 +64,25 @@ CREATE TABLE user_alert_phones (
     consent_version varchar(30) NOT NULL,
     consented_at    timestamp   NOT NULL
 );
+
+-- Audit log of the platform (T10). One row per thing that happened to a user or a building, or that the staff of
+-- Rumi did, with the reason of every platform action. Never personal data: ids, types, states and amounts only. The
+-- subject is a UUID, which stays as the anonymous id of a user after it is anonymized (Ley 29733). event_id keeps it
+-- idempotent when the entry comes from an event of another service (T10b).
+CREATE TABLE audit_entries (
+    id                  uuid         PRIMARY KEY,
+    event_id            uuid         NOT NULL UNIQUE,
+    subject_user_id     uuid,
+    subject_building_id uuid,
+    actor_id            uuid,
+    actor_role          varchar(20),
+    type                varchar(60)  NOT NULL,
+    source              varchar(30)  NOT NULL,
+    occurred_at         timestamp    NOT NULL,
+    reason              varchar(500),
+    details             jsonb        NOT NULL
+);
+CREATE INDEX audit_entries_subject_user_idx ON audit_entries (subject_user_id, occurred_at);
 
 -- Integration events already applied, by eventId: a redelivered event is discarded (at-least-once delivery).
 CREATE TABLE processed_events (

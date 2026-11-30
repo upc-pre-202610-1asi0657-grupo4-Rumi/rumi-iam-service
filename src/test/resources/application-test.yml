@@ -14,6 +14,8 @@ spring:
         auto-startup: false
 
 rumi:
+  token-version:
+    store: memory
   outbox:
     relay:
       # The tests call the relay and the cleanup themselves.

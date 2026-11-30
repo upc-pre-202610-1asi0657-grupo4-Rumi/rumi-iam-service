@@ -56,6 +56,10 @@ public class TokenReissueApplicationService {
             throw new SessionExpiredException(policy.maxSessionAge());
         }
         User user = userRepository.findById(requesterId).orElseThrow(InvalidAccessTokenException::new);
+        // A suspended or expired user, or a token of an older version (sessions revoked), gets no new token.
+        if (!user.isActiveAt(now) || claims.tokenVersion() != user.getAccount().tokenVersion()) {
+            throw new InvalidAccessTokenException();
+        }
         return new AuthenticatedUser(user, tokenIssuer.issue(user, authTime));
     }
 }

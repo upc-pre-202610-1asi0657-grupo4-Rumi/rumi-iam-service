@@ -66,7 +66,19 @@ class GatewayTokenCompatibilityTest {
         Jwt jwt = GatewayJwtDecoder.create(SECRET).decode(issuer(SECRET, now).issue(UserFixtures.administrator(), now).value());
 
         assertThat(jwt.getClaims().keySet())
-                .containsExactlyInAnyOrder("sub", "role", "buildingIds", "auth_time", "iat", "exp");
+                .containsExactlyInAnyOrder("sub", "role", "buildingIds", "auth_time", "tv", "iat", "exp");
+    }
+
+    @Test
+    void aPlatformTokenCarriesItsRoleNoBuildingsAndTheTokenVersion() {
+        User admin = User.registerPlatformAdmin(UUID.randomUUID(), new EmailAddress("admin@rumi.pe"), "Admin Rumi",
+                UserFixtures.PASSWORD_HASH, 1, UserFixtures.CREATED_AT).revokeSessions();
+
+        Jwt jwt = GatewayJwtDecoder.create(SECRET).decode(issuer(SECRET, now).issue(admin, now).value());
+
+        assertThat(jwt.getClaimAsString("role")).isEqualTo("PLATFORM_ADMIN");
+        assertThat(jwt.getClaimAsStringList("buildingIds")).isEmpty();
+        assertThat(((Number) jwt.getClaim("tv")).intValue()).isEqualTo(1);
     }
 
     @Test

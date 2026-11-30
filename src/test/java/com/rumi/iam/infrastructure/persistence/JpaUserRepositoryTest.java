@@ -6,13 +6,17 @@ import com.rumi.iam.application.EmailAlreadyRegisteredException;
 import com.rumi.iam.domain.model.EmailAddress;
 import com.rumi.iam.domain.model.Role;
 import com.rumi.iam.domain.model.User;
+import com.rumi.iam.domain.model.UserStatus;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 
+import java.time.Instant;
 import java.util.Set;
 import java.util.UUID;
 
@@ -27,6 +31,9 @@ class JpaUserRepositoryTest {
 
     @Autowired
     private JpaUserRepository repository;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     @Test
     void savesAndFindsAUserById() {
@@ -81,5 +88,55 @@ class JpaUserRepositoryTest {
                 "Someone Else", UserFixtures.PASSWORD_HASH, UserFixtures.CREATED_AT);
 
         assertThatThrownBy(() -> repository.save(sameEmail)).isInstanceOf(EmailAlreadyRegisteredException.class);
+    }
+
+    @Test
+    void keepsTheAccountOfAUserAndFindsWhatTheGatewayAndTheExpiryJobNeed() {
+        Instant expiresAt = UserFixtures.CREATED_AT.plusSeconds(3600);
+        User support = repository.save(User.registerPlatformSupport(UUID.randomUUID(),
+                new EmailAddress("soporte@rumi.pe"), "Soporte Rumi", UserFixtures.PASSWORD_HASH, expiresAt,
+                UserFixtures.CREATED_AT));
+        User admin = repository.save(User.registerPlatformAdmin(UUID.randomUUID(), new EmailAddress("admin@rumi.pe"),
+                "Admin Rumi", UserFixtures.PASSWORD_HASH, 1, UserFixtures.CREATED_AT));
+        User suspended = repository.save(UserFixtures.administrator().signedInAt(UserFixtures.CREATED_AT).suspend());
+
+        User found = repository.findById(suspended.getId()).orElseThrow();
+        assertThat(found.getAccount().status()).isEqualTo(UserStatus.SUSPENDED);
+        assertThat(found.getAccount().tokenVersion()).isEqualTo(1);
+        assertThat(found.getAccount().lastLoginAt()).isEqualTo(UserFixtures.CREATED_AT);
+        assertThat(repository.usedPlatformAdminSlots()).containsExactly(1);
+        assertThat(repository.findWithRevokedTokens()).extracting(User::getId).containsExactly(suspended.getId());
+        assertThat(repository.findSupportAccountsToExpire(expiresAt)).extracting(User::getId)
+                .containsExactly(support.getId());
+        assertThat(repository.findSupportAccountsToExpire(expiresAt.minusSeconds(1))).isEmpty();
+        assertThat(admin.getAccount().accessExpiresAt()).isNull();
+    }
+
+    @Test
+    void theDatabaseHasOnlySlotsOneAndTwo() {
+        assertThatThrownBy(() -> insertPlatformAdmin("three@rumi.pe", 3))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void theDatabaseGivesASlotToOnePlatformAdministratorOnly() {
+        repository.save(User.registerPlatformAdmin(UUID.randomUUID(), new EmailAddress("one@rumi.pe"), "Admin Uno",
+                UserFixtures.PASSWORD_HASH, 1, UserFixtures.CREATED_AT));
+
+        assertThatThrownBy(() -> insertPlatformAdmin("again@rumi.pe", 1))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void theDatabaseRefusesASupportAccountWithoutExpiry() {
+        assertThatThrownBy(() -> jdbcTemplate.update("INSERT INTO users (id, email, full_name, password_hash, role, "
+                + "created_at) VALUES (?, 'support@rumi.pe', 'Sin Fecha', 'x', 'PLATFORM_SUPPORT', now())",
+                UUID.randomUUID())).isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    private void insertPlatformAdmin(String email, int slot) {
+        jdbcTemplate.update("INSERT INTO users (id, email, full_name, password_hash, role, created_at, "
+                + "platform_admin_slot) VALUES (?, ?, 'Admin', 'x', 'PLATFORM_ADMIN', now(), ?)", UUID.randomUUID(),
+                email, slot);
     }
 }

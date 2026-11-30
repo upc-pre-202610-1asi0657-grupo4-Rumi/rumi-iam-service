@@ -1,5 +1,6 @@
 package com.rumi.iam.application;
 
+import com.rumi.iam.infrastructure.tokenversion.InMemoryTokenVersionStore;
 import com.rumi.iam.MutableClock;
 import com.rumi.iam.UserFixtures;
 import com.rumi.iam.domain.model.EmailAddress;
@@ -32,6 +33,7 @@ class AuthenticationApplicationServiceTest {
     private FakeResetTokenGenerator resetTokenGenerator;
     private CapturingPasswordResetNotifier notifier;
     private MutableClock clock;
+    private final InMemoryTokenVersionStore tokenVersions = new InMemoryTokenVersionStore();
     private AuthenticationApplicationService service;
 
     @BeforeEach
@@ -44,7 +46,7 @@ class AuthenticationApplicationServiceTest {
         clock = new MutableClock(UserFixtures.CREATED_AT);
         service = new AuthenticationApplicationService(userRepository, passwordHasher, new FakeTokenIssuer(),
                 resetTokenRepository, resetTokenGenerator, notifier,
-                new PasswordResetPolicy(RESET_TOKEN_LIFETIME, 3), clock);
+                new PasswordResetPolicy(RESET_TOKEN_LIFETIME, 3), tokenVersions, clock);
     }
 
     @Test
@@ -119,6 +121,40 @@ class AuthenticationApplicationServiceTest {
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Email is not a valid address");
         assertThat(userRepository.all()).isEmpty();
+    }
+
+    @Test
+    void aSignInRecordsWhenAndPublishesTheTokenVersionForTheGateway() {
+        userRepository.save(UserFixtures.administrator().withPasswordHash(passwordHasher.hash(UserFixtures.PASSWORD))
+                .revokeSessions());
+        clock.setInstant(UserFixtures.CREATED_AT.plusSeconds(3600).plusNanos(5));
+
+        service.signIn(UserFixtures.EMAIL, UserFixtures.PASSWORD);
+
+        assertThat(userRepository.findById(UserFixtures.USER_ID).orElseThrow().getAccount().lastLoginAt())
+                .isEqualTo(UserFixtures.CREATED_AT.plusSeconds(3600));
+        assertThat(tokenVersions.versionOf(UserFixtures.USER_ID)).contains(1);
+    }
+
+    @Test
+    void aSuspendedOrExpiredAccountCannotSignInButAWrongPasswordStillLooksTheSame() {
+        userRepository.save(UserFixtures.administrator().withPasswordHash(passwordHasher.hash(UserFixtures.PASSWORD))
+                .suspend());
+
+        assertThatThrownBy(() -> service.signIn(UserFixtures.EMAIL, UserFixtures.PASSWORD))
+                .isInstanceOf(AccountUnavailableException.class)
+                .hasMessageContaining("suspended");
+        assertThatThrownBy(() -> service.signIn(UserFixtures.EMAIL, "wrong-password"))
+                .isInstanceOf(InvalidCredentialsException.class);
+
+        User support = userRepository.save(User.registerPlatformSupport(UUID.randomUUID(),
+                new EmailAddress("soporte@rumi.pe"), "Soporte Rumi", passwordHasher.hash(UserFixtures.PASSWORD),
+                UserFixtures.CREATED_AT.plusSeconds(60), UserFixtures.CREATED_AT));
+        clock.setInstant(UserFixtures.CREATED_AT.plusSeconds(60));
+        assertThatThrownBy(() -> service.signIn("soporte@rumi.pe", UserFixtures.PASSWORD))
+                .isInstanceOf(AccountUnavailableException.class)
+                .hasMessageContaining("ended");
+        assertThat(userRepository.findById(support.getId()).orElseThrow().getAccount().lastLoginAt()).isNull();
     }
 
     @Test

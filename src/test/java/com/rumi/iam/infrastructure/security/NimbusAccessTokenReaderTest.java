@@ -25,7 +25,7 @@ class NimbusAccessTokenReaderTest {
         Instant signedInAt = NOW.minus(Duration.ofHours(2));
         String token = issuer.issue(UserFixtures.administrator(), signedInAt).value();
 
-        assertThat(reader.read(token)).contains(new AccessTokenClaims(UserFixtures.USER_ID, signedInAt));
+        assertThat(reader.read(token)).contains(new AccessTokenClaims(UserFixtures.USER_ID, signedInAt, 0));
     }
 
     @Test

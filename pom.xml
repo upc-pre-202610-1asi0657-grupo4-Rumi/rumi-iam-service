@@ -61,6 +61,11 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-amqp</artifactId>
         </dependency>
+        <!-- Token versions for the gateway (T10a): IAM writes them in the Redis of the internal network. -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-redis</artifactId>
+        </dependency>
         <!-- BCrypt only: the gateway authenticates requests, so the full security starter is not needed. -->
         <dependency>
             <groupId>org.springframework.security</groupId>
