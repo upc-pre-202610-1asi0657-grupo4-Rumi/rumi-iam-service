@@ -31,11 +31,13 @@ class PlatformAccountServiceTest {
     private final List<AuditEntry> audit = new ArrayList<>();
     private final MutableClock clock = new MutableClock(UserFixtures.CREATED_AT);
     private final AuditEntryRepository auditRepository = audit::add;
+    private final RecordingIamEventOutbox outbox = new RecordingIamEventOutbox();
     private PlatformAccountService service;
 
     @BeforeEach
     void createService() {
-        service = new PlatformAccountService(users, auditRepository, tokenVersions, clock);
+        service = new PlatformAccountService(users, auditRepository, tokenVersions, new UserProfilePublisher(outbox),
+                clock);
         users.save(UserFixtures.administrator());
     }
 
@@ -68,6 +70,15 @@ class PlatformAccountServiceTest {
         assertThat(users.findById(UserFixtures.USER_ID).orElseThrow().isActiveAt(clock.instant())).isTrue();
         assertThat(audit).extracting(AuditEntry::type)
                 .containsExactly("PLATFORM_USER_SUSPENDED", "PLATFORM_USER_REACTIVATED");
+        assertThat(outbox.profiles).extracting(event -> event.status())
+                .as("Building learns each change of status").containsExactly("SUSPENDED", "ACTIVE");
+    }
+
+    @Test
+    void revokingTheSessionsDoesNotChangeTheProfile() {
+        service.revokeSessions(ADMIN, UserFixtures.USER_ID, REASON);
+
+        assertThat(outbox.profiles).isEmpty();
     }
 
     @Test

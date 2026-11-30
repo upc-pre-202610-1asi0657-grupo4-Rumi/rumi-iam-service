@@ -1,11 +1,13 @@
 package com.rumi.iam.infrastructure.messaging.rabbitmq;
 
+import com.rumi.iam.domain.event.UserProfileChanged;
 import com.rumi.iam.domain.event.AlertContactChanged;
 import org.springframework.amqp.core.Binding;
 import org.springframework.amqp.core.BindingBuilder;
 import org.springframework.amqp.core.Queue;
 import org.springframework.amqp.core.QueueBuilder;
 import org.springframework.amqp.core.TopicExchange;
+import org.springframework.boot.autoconfigure.amqp.RabbitTemplateCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -26,6 +28,7 @@ public class IamMessagingConfiguration {
     /** IAM declares no queues on its exchange: each consumer declares and binds its own. */
     public static final String IAM_EXCHANGE = "rumi.iam.events";
     public static final String ALERT_CONTACT_CHANGED_ROUTING_KEY = "iam.alert-contact.changed";
+    public static final String USER_PROFILE_CHANGED_ROUTING_KEY = "iam.user-profile.changed";
 
     @Bean
     public TopicExchange iamEventsExchange() {
@@ -35,6 +38,9 @@ public class IamMessagingConfiguration {
     static String routingKeyFor(String eventType) {
         if (AlertContactChanged.EVENT_TYPE.equals(eventType)) {
             return ALERT_CONTACT_CHANGED_ROUTING_KEY;
+        }
+        if (UserProfileChanged.EVENT_TYPE.equals(eventType)) {
+            return USER_PROFILE_CHANGED_ROUTING_KEY;
         }
         throw new IllegalArgumentException("No routing key for event type " + eventType);
     }
@@ -82,5 +88,14 @@ public class IamMessagingConfiguration {
         return BindingBuilder.bind(buildingRegisteredQueue)
                 .to(buildingManagementEventsExchange)
                 .with(BUILDING_REGISTERED_ROUTING_KEY);
+    }
+
+    /**
+     * The outbox relay publishes on a connection of its own, apart from the listeners (Spring AMQP recommendation):
+     * flow control of the broker on the publisher never stalls the consumers.
+     */
+    @Bean
+    public RabbitTemplateCustomizer publisherConnection() {
+        return template -> template.setUsePublisherConnection(true);
     }
 }

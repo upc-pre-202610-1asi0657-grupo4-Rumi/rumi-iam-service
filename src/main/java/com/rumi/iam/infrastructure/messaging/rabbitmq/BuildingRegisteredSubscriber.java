@@ -38,7 +38,7 @@ public class BuildingRegisteredSubscriber {
         BuildingRegisteredMessage event = read(message);
         try {
             boolean applied = membershipService.linkAdministrator(
-                    event.eventId(), event.buildingId(), event.administratorId());
+                    event.eventId(), event.buildingId(), event.administratorId(), event.occurredAt());
             if (applied) {
                 LOGGER.info("Linked administrator {} to building {} (event {})",
                         event.administratorId(), event.buildingId(), event.eventId());

@@ -1,5 +1,8 @@
 package com.rumi.iam.application;
 
+import java.util.List;
+import java.util.ArrayList;
+import com.rumi.iam.domain.model.AuditEntry;
 import com.rumi.iam.infrastructure.tokenversion.InMemoryTokenVersionStore;
 import com.rumi.iam.MutableClock;
 import com.rumi.iam.UserFixtures;
@@ -34,6 +37,8 @@ class AuthenticationApplicationServiceTest {
     private CapturingPasswordResetNotifier notifier;
     private MutableClock clock;
     private final InMemoryTokenVersionStore tokenVersions = new InMemoryTokenVersionStore();
+    private final RecordingIamEventOutbox outbox = new RecordingIamEventOutbox();
+    private final List<AuditEntry> audit = new ArrayList<>();
     private AuthenticationApplicationService service;
 
     @BeforeEach
@@ -46,7 +51,8 @@ class AuthenticationApplicationServiceTest {
         clock = new MutableClock(UserFixtures.CREATED_AT);
         service = new AuthenticationApplicationService(userRepository, passwordHasher, new FakeTokenIssuer(),
                 resetTokenRepository, resetTokenGenerator, notifier,
-                new PasswordResetPolicy(RESET_TOKEN_LIFETIME, 3), tokenVersions, clock);
+                new PasswordResetPolicy(RESET_TOKEN_LIFETIME, 3), tokenVersions, new UserProfilePublisher(outbox),
+                audit::add, clock);
     }
 
     @Test
@@ -61,6 +67,26 @@ class AuthenticationApplicationServiceTest {
         assertThat(user.getCreatedAt()).isEqualTo(UserFixtures.CREATED_AT);
         assertThat(user.getPasswordHash()).isEqualTo(FakePasswordHasher.PREFIX + UserFixtures.PASSWORD);
         assertThat(userRepository.all()).containsExactly(user);
+    }
+
+    @Test
+    void aNewUserIsAnnouncedWithItsNameOnlyAndItsRegistrationIsAudited() {
+        User user = service.signUp(UserFixtures.EMAIL, UserFixtures.FULL_NAME, UserFixtures.PASSWORD);
+
+        assertThat(outbox.profiles).singleElement().satisfies(event -> {
+            assertThat(event.userId()).isEqualTo(user.getId());
+            assertThat(event.fullName()).isEqualTo(UserFixtures.FULL_NAME);
+            assertThat(event.role()).isEqualTo("ADMINISTRATOR");
+            assertThat(event.status()).isEqualTo("ACTIVE");
+            assertThat(event.occurredAt()).isEqualTo(UserFixtures.CREATED_AT);
+            assertThat(event.toString()).doesNotContain(UserFixtures.EMAIL);
+        });
+        assertThat(audit).singleElement().satisfies(entry -> {
+            assertThat(entry.type()).isEqualTo("USER_REGISTERED");
+            assertThat(entry.subjectUserId()).isEqualTo(user.getId());
+            assertThat(entry.actorId()).isEqualTo(user.getId());
+            assertThat(entry.actorRole()).isEqualTo(Role.ADMINISTRATOR);
+        });
     }
 
     @Test
@@ -166,6 +192,8 @@ class AuthenticationApplicationServiceTest {
         assertThat(authenticated.user().getId()).isEqualTo(registered.getId());
         assertThat(authenticated.token().value()).isEqualTo("token-for-" + registered.getId());
         assertThat(authenticated.token().expiresAt()).isEqualTo(FakeTokenIssuer.EXPIRES_AT);
+        assertThat(audit).extracting(AuditEntry::type).containsExactly("USER_REGISTERED", "USER_SIGNED_IN");
+        assertThat(audit.get(1).subjectUserId()).isEqualTo(registered.getId());
     }
 
     @Test

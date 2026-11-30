@@ -72,4 +72,47 @@ public class AuditEntryJpaEntity {
         this.details = details;
     }
 
+    UUID getId() {
+        return id;
+    }
+
+    UUID getEventId() {
+        return eventId;
+    }
+
+    UUID getSubjectUserId() {
+        return subjectUserId;
+    }
+
+    UUID getSubjectBuildingId() {
+        return subjectBuildingId;
+    }
+
+    UUID getActorId() {
+        return actorId;
+    }
+
+    Role getActorRole() {
+        return actorRole;
+    }
+
+    String getType() {
+        return type;
+    }
+
+    String getSource() {
+        return source;
+    }
+
+    Instant getOccurredAt() {
+        return occurredAt;
+    }
+
+    String getReason() {
+        return reason;
+    }
+
+    String getDetails() {
+        return details;
+    }
 }

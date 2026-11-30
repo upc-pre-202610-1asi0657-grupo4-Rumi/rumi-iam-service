@@ -1,5 +1,8 @@
 package com.rumi.iam.application;
 
+import java.util.Map;
+import com.rumi.iam.domain.repository.AuditEntryRepository;
+import com.rumi.iam.domain.model.AuditEntry;
 import com.rumi.iam.domain.model.Role;
 import com.rumi.iam.domain.model.User;
 import com.rumi.iam.domain.repository.ProcessedEventRepository;
@@ -27,14 +30,17 @@ public class BuildingMembershipApplicationService {
     private final UserRepository userRepository;
     private final ProcessedEventRepository processedEvents;
     private final AlertContactPublisher alertContacts;
+    private final AuditEntryRepository audit;
     private final Clock clock;
 
     public BuildingMembershipApplicationService(UserRepository userRepository,
                                                 ProcessedEventRepository processedEvents,
-                                                AlertContactPublisher alertContacts, Clock clock) {
+                                                AlertContactPublisher alertContacts, AuditEntryRepository audit,
+                                                Clock clock) {
         this.userRepository = userRepository;
         this.processedEvents = processedEvents;
         this.alertContacts = alertContacts;
+        this.audit = audit;
         this.clock = clock;
     }
 
@@ -45,8 +51,8 @@ public class BuildingMembershipApplicationService {
      * @throws MembershipRejectedException if the user does not exist or is not an administrator
      */
     @Transactional
-    public boolean linkAdministrator(UUID eventId, UUID buildingId, UUID administratorId) {
-        return link(eventId, BUILDING_REGISTERED, buildingId, administratorId, Role.ADMINISTRATOR);
+    public boolean linkAdministrator(UUID eventId, UUID buildingId, UUID administratorId, Instant occurredAt) {
+        return link(eventId, BUILDING_REGISTERED, buildingId, administratorId, Role.ADMINISTRATOR, occurredAt);
     }
 
     /**
@@ -56,11 +62,12 @@ public class BuildingMembershipApplicationService {
      * @throws MembershipRejectedException if the user does not exist or is not a resident
      */
     @Transactional
-    public boolean linkResident(UUID eventId, UUID buildingId, UUID residentId) {
-        return link(eventId, RESIDENT_JOINED_BUILDING, buildingId, residentId, Role.RESIDENT);
+    public boolean linkResident(UUID eventId, UUID buildingId, UUID residentId, Instant occurredAt) {
+        return link(eventId, RESIDENT_JOINED_BUILDING, buildingId, residentId, Role.RESIDENT, occurredAt);
     }
 
-    private boolean link(UUID eventId, String eventType, UUID buildingId, UUID userId, Role expectedRole) {
+    private boolean link(UUID eventId, String eventType, UUID buildingId, UUID userId, Role expectedRole,
+                         Instant occurredAt) {
         if (processedEvents.isProcessed(eventId)) {
             return false;
         }
@@ -73,6 +80,10 @@ public class BuildingMembershipApplicationService {
         if (!user.belongsTo(buildingId)) {
             User linked = userRepository.save(user.linkBuilding(buildingId));
             alertContacts.publish(linked, now);
+            // T10b: the timeline of the user; a link that already existed (a republished event) is not recorded.
+            audit.add(AuditEntry.fromEvent(eventId, "building", expectedRole == Role.ADMINISTRATOR
+                            ? AuditEntry.BUILDING_REGISTERED : AuditEntry.RESIDENT_JOINED_BUILDING, userId,
+                    buildingId, userId, occurredAt, Map.of()));
         }
         processedEvents.markProcessed(eventId, eventType, now);
         return true;

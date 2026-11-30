@@ -1,5 +1,7 @@
 package com.rumi.iam.infrastructure.platform;
 
+import com.rumi.iam.application.UserProfilePublisher;
+import com.rumi.iam.application.RecordingIamEventOutbox;
 import com.rumi.iam.UserFixtures;
 import com.rumi.iam.domain.model.AuditEntry;
 import com.rumi.iam.domain.model.EmailAddress;
@@ -37,6 +39,7 @@ class PlatformBootstrapTest {
 
     private final Users users = new Users();
     private final List<AuditEntry> audit = new ArrayList<>();
+    private final RecordingIamEventOutbox outbox = new RecordingIamEventOutbox();
     private final PasswordHasher hasher = new PasswordHasher() {
         @Override
         public String hash(String rawPassword) {
@@ -60,6 +63,8 @@ class PlatformBootstrapTest {
             assertThat(admin.getPasswordHash()).doesNotContain(PASSWORD);
         });
         assertThat(audit).extracting(AuditEntry::type).containsExactly("PLATFORM_ADMIN_BOOTSTRAPPED");
+        assertThat(outbox.profiles).singleElement()
+                .satisfies(event -> assertThat(event.role()).isEqualTo("PLATFORM_ADMIN"));
         assertThat(output.getAll()).doesNotContain(PASSWORD).doesNotContain("admin@rumi.pe").contains("a***@rumi.pe");
     }
 
@@ -96,7 +101,8 @@ class PlatformBootstrapTest {
     private PlatformBootstrap bootstrap(boolean enabled, String adminEmail, String adminPassword, String supportEmail,
                                         String supportPassword) {
         return new PlatformBootstrap(new PlatformBootstrapProperties(enabled, adminEmail, adminPassword, "Admin Rumi",
-                supportEmail, supportPassword, "Soporte Rumi"), users, audit::add, hasher, Duration.ofDays(90),
+                supportEmail, supportPassword, "Soporte Rumi"), users, audit::add, new UserProfilePublisher(outbox),
+                hasher, Duration.ofDays(90),
                 Clock.fixed(NOW, ZoneOffset.UTC));
     }
 

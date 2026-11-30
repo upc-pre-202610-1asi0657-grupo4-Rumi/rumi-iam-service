@@ -1,5 +1,6 @@
 package com.rumi.iam.infrastructure.platform;
 
+import com.rumi.iam.application.UserProfilePublisher;
 import com.rumi.iam.domain.model.AuditEntry;
 import com.rumi.iam.domain.model.EmailAddress;
 import com.rumi.iam.domain.model.PasswordPolicy;
@@ -45,17 +46,20 @@ public class PlatformBootstrap implements ApplicationRunner {
     private final PlatformBootstrapProperties properties;
     private final UserRepository users;
     private final AuditEntryRepository audit;
+    private final UserProfilePublisher profiles;
     private final PasswordHasher passwordHasher;
     private final Duration supportMaxAccess;
     private final Clock clock;
 
+    @SuppressWarnings("java:S107")
     public PlatformBootstrap(PlatformBootstrapProperties properties, UserRepository users, AuditEntryRepository audit,
-                             PasswordHasher passwordHasher,
+                             UserProfilePublisher profiles, PasswordHasher passwordHasher,
                              @Value("${rumi.platform.support-max-access:P90D}") Duration supportMaxAccess,
                              Clock clock) {
         this.properties = properties;
         this.users = users;
         this.audit = audit;
+        this.profiles = profiles;
         this.passwordHasher = passwordHasher;
         this.supportMaxAccess = supportMaxAccess;
         this.clock = clock;
@@ -90,6 +94,7 @@ public class PlatformBootstrap implements ApplicationRunner {
         }
         User admin = users.save(User.registerPlatformAdmin(UUID.randomUUID(), email, properties.adminName(),
                 hash(properties.adminPassword(), "PLATFORM_ADMIN_PASSWORD"), slot, now));
+        profiles.publish(admin, now);
         audit.add(AuditEntry.iamAction(null, null, admin.getId(), "PLATFORM_ADMIN_BOOTSTRAPPED", null,
                 Map.of("slot", slot), now));
         LOGGER.info("Platform bootstrap: PLATFORM_ADMIN {} created in slot {}", EmailMessage.mask(email.value()), slot);
@@ -103,6 +108,7 @@ public class PlatformBootstrap implements ApplicationRunner {
         Instant expiresAt = now.plus(supportMaxAccess);
         User support = users.save(User.registerPlatformSupport(UUID.randomUUID(), email, properties.supportName(),
                 hash(properties.supportPassword(), "PLATFORM_SUPPORT_PASSWORD"), expiresAt, now));
+        profiles.publish(support, now);
         audit.add(AuditEntry.iamAction(null, null, support.getId(), "PLATFORM_SUPPORT_BOOTSTRAPPED", null,
                 Map.of("accessExpiresAt", expiresAt.toString()), now));
         LOGGER.info("Platform bootstrap: PLATFORM_SUPPORT {} created until {}", EmailMessage.mask(email.value()),

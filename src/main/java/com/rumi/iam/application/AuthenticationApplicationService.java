@@ -1,5 +1,8 @@
 package com.rumi.iam.application;
 
+import java.util.Map;
+import com.rumi.iam.domain.repository.AuditEntryRepository;
+import com.rumi.iam.domain.model.AuditEntry;
 import com.rumi.iam.domain.model.EmailAddress;
 import com.rumi.iam.domain.model.PasswordPolicy;
 import com.rumi.iam.domain.model.PasswordResetToken;
@@ -42,6 +45,8 @@ public class AuthenticationApplicationService {
     private final PasswordResetNotifier passwordResetNotifier;
     private final PasswordResetPolicy passwordResetPolicy;
     private final TokenVersionStore tokenVersions;
+    private final UserProfilePublisher profiles;
+    private final AuditEntryRepository audit;
     private final Clock clock;
 
     private volatile String dummyHash;
@@ -55,6 +60,8 @@ public class AuthenticationApplicationService {
             PasswordResetNotifier passwordResetNotifier,
             PasswordResetPolicy passwordResetPolicy,
             TokenVersionStore tokenVersions,
+            UserProfilePublisher profiles,
+            AuditEntryRepository audit,
             Clock clock
     ) {
         this.userRepository = userRepository;
@@ -65,6 +72,8 @@ public class AuthenticationApplicationService {
         this.passwordResetNotifier = passwordResetNotifier;
         this.passwordResetPolicy = passwordResetPolicy;
         this.tokenVersions = tokenVersions;
+        this.profiles = profiles;
+        this.audit = audit;
         this.clock = clock;
     }
 
@@ -74,8 +83,8 @@ public class AuthenticationApplicationService {
     @Transactional
     public User signUp(String email, String fullName, String password) {
         EmailAddress emailAddress = newAccountEmail(email, password);
-        return userRepository.save(User.registerAdministrator(
-                UUID.randomUUID(), emailAddress, fullName, passwordHasher.hash(password), clock.instant()));
+        return registered(userRepository.save(User.registerAdministrator(
+                UUID.randomUUID(), emailAddress, fullName, passwordHasher.hash(password), clock.instant())));
     }
 
     /**
@@ -84,8 +93,16 @@ public class AuthenticationApplicationService {
     @Transactional
     public User signUpResident(String email, String fullName, String password) {
         EmailAddress emailAddress = newAccountEmail(email, password);
-        return userRepository.save(User.registerResident(
-                UUID.randomUUID(), emailAddress, fullName, passwordHasher.hash(password), clock.instant()));
+        return registered(userRepository.save(User.registerResident(
+                UUID.randomUUID(), emailAddress, fullName, passwordHasher.hash(password), clock.instant())));
+    }
+
+    /** Announces the new user (UserProfileChanged) and records its registration in its timeline (T10b). */
+    private User registered(User user) {
+        profiles.publish(user, user.getCreatedAt());
+        audit.add(AuditEntry.userAction(user.getId(), user.getRole(), AuditEntry.USER_REGISTERED, Map.of(),
+                user.getCreatedAt()));
+        return user;
     }
 
     private EmailAddress newAccountEmail(String email, String password) {
@@ -118,6 +135,8 @@ public class AuthenticationApplicationService {
         User signedIn = userRepository.save(user.get().signedInAt(now));
         // Keeps the gateway in step with the database, also after Redis lost its data.
         tokenVersions.publish(signedIn.getId(), signedIn.getAccount().tokenVersion());
+        audit.add(AuditEntry.userAction(signedIn.getId(), signedIn.getRole(), AuditEntry.USER_SIGNED_IN, Map.of(),
+                now));
         return new AuthenticatedUser(signedIn, tokenIssuer.issue(signedIn, now));
     }
 

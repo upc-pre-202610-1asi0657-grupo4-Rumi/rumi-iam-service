@@ -34,6 +34,9 @@ spring:
     port: ${RABBITMQ_PORT:5672}
     username: ${RABBITMQ_USERNAME:guest}
     password: ${RABBITMQ_PASSWORD:guest}
+    # Explicit timeout: a broker that is down fails a connection attempt in 3 s instead of the 60 s of Spring, so
+    # the outbox relay (or the publisher) backs off at once and nothing waits for it.
+    connection-timeout: 3s
     # The outbox relay waits for the broker to confirm each event; an event that no queue receives
     # comes back (mandatory) and stays in the outbox until a consumer has bound its queue.
     publisher-confirm-type: correlated
@@ -55,6 +58,12 @@ rumi:
   messaging:
     # true: the outbox relay publishes to RabbitMQ; false: it only logs the events (dev profile).
     enabled: ${MESSAGING_ENABLED:true}
+  audit:
+    # Audit entries older than this are deleted every day (T10b). The history of an anonymized user stays: it only
+    # ever holds its UUID.
+    retention: ${AUDIT_RETENTION:P365D}
+    cleanup:
+      cron: ${AUDIT_CLEANUP_CRON:0 30 3 * * *}
   outbox:
     relay:
       enabled: ${OUTBOX_RELAY_ENABLED:true}
