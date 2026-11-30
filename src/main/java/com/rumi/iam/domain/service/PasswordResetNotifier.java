@@ -15,4 +15,10 @@ public interface PasswordResetNotifier {
      * @param rawToken the token that goes in the link; only its hash is stored
      */
     void notify(User user, PasswordResetToken token, String rawToken);
+
+    /**
+     * Sends the activation link of an account created by the staff of Rumi (T10c): the same kind of token, opened on
+     * the same page, with its own text.
+     */
+    void notifyActivation(User user, PasswordResetToken token, String rawToken);
 }

@@ -15,14 +15,19 @@ import java.util.UUID;
  */
 public class CapturingPasswordResetNotifier implements PasswordResetNotifier {
 
-    public record SentLink(UUID userId, String rawToken, Instant expiresAt, UUID tokenId) {
+    public record SentLink(UUID userId, String rawToken, Instant expiresAt, UUID tokenId, boolean activation) {
     }
 
     private final List<SentLink> sent = new ArrayList<>();
 
     @Override
     public synchronized void notify(User user, PasswordResetToken token, String rawToken) {
-        sent.add(new SentLink(user.getId(), rawToken, token.getExpiresAt(), token.getId()));
+        sent.add(new SentLink(user.getId(), rawToken, token.getExpiresAt(), token.getId(), false));
+    }
+
+    @Override
+    public synchronized void notifyActivation(User user, PasswordResetToken token, String rawToken) {
+        sent.add(new SentLink(user.getId(), rawToken, token.getExpiresAt(), token.getId(), true));
     }
 
     public synchronized List<SentLink> sent() {

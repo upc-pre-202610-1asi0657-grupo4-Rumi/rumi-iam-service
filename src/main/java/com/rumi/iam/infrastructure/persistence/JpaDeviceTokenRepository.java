@@ -37,6 +37,11 @@ public class JpaDeviceTokenRepository implements DeviceTokenRepository {
         return toDomain(springDataRepository.saveAndFlush(toEntity(deviceToken)));
     }
 
+    @Override
+    public void deleteByUserId(UUID userId) {
+        springDataRepository.deleteByUserId(userId);
+    }
+
     private DeviceTokenJpaEntity toEntity(DeviceToken deviceToken) {
         return new DeviceTokenJpaEntity(
                 deviceToken.getId(),

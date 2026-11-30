@@ -29,6 +29,11 @@ class InMemoryDeviceTokenRepository implements DeviceTokenRepository {
         return deviceToken;
     }
 
+    @Override
+    public void deleteByUserId(UUID userId) {
+        devices.values().removeIf(device -> device.belongsTo(userId));
+    }
+
     List<DeviceToken> all() {
         return List.copyOf(devices.values());
     }

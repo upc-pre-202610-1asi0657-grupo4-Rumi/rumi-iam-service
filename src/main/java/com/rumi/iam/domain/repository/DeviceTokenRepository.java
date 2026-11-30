@@ -13,4 +13,6 @@ public interface DeviceTokenRepository {
     List<DeviceToken> findByUserId(UUID userId);
 
     DeviceToken save(DeviceToken deviceToken);
+
+    void deleteByUserId(UUID userId);
 }

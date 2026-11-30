@@ -68,6 +68,22 @@ class EmailPasswordResetNotifierTest {
     }
 
     @Test
+    void theActivationEmailHasItsOwnTextSubjectAndKey() {
+        PasswordResetToken activation = PasswordResetToken.issue(TOKEN_ID, UserFixtures.USER_ID, "b".repeat(64),
+                UserFixtures.CREATED_AT, Duration.ofHours(72));
+
+        EmailMessage message = notifier.activationMessage(UserFixtures.administrator(), activation, RAW_TOKEN);
+
+        assertThat(message.subject()).isEqualTo("Activa tu cuenta de Rumi");
+        assertThat(message.idempotencyKey()).isEqualTo("account-activation:" + TOKEN_ID);
+        assertThat(message.textBody())
+                .contains("El equipo de Rumi creó una cuenta para ti")
+                .contains("http://localhost:4200/reset-password#token=" + RAW_TOKEN)
+                .contains("vence en 72 horas (a las 10:00 del 01/11/2026, hora de Lima)");
+        assertThat(message.htmlBody()).contains("Activar mi cuenta").contains("#token=" + RAW_TOKEN);
+    }
+
+    @Test
     void sendsOnlyAfterTheTransactionCommits() {
         TransactionSynchronizationManager.initSynchronization();
 

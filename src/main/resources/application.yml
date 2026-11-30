@@ -86,6 +86,8 @@ rumi:
     support-expiry-check: ${PLATFORM_SUPPORT_EXPIRY_CHECK:PT1M}
     # Longest access a support account can get when it is created.
     support-max-access: ${PLATFORM_SUPPORT_MAX_ACCESS:P90D}
+    # How long the activation link of an account created by the staff works (T10c).
+    activation-ttl: ${PLATFORM_ACTIVATION_TTL:PT72H}
     # Platform administrators created at startup (README, "Platform accounts"). Off by default; the password comes
     # only from the environment and is never logged. Fills a free slot (at most 2) and is idempotent.
     bootstrap:

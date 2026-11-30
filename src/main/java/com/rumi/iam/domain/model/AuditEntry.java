@@ -30,6 +30,7 @@ public record AuditEntry(UUID id, UUID eventId, UUID subjectUserId, UUID subject
 
     public static final String USER_REGISTERED = "USER_REGISTERED";
     public static final String USER_SIGNED_IN = "USER_SIGNED_IN";
+    public static final String USER_ACTIVATED = "USER_ACTIVATED";
     public static final String BUILDING_REGISTERED = "BUILDING_REGISTERED";
     public static final String RESIDENT_JOINED_BUILDING = "RESIDENT_JOINED_BUILDING";
     public static final String INVITATION_CREATED = "INVITATION_CREATED";

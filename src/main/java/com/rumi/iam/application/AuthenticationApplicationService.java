@@ -10,9 +10,7 @@ import com.rumi.iam.domain.model.User;
 import com.rumi.iam.domain.model.UserStatus;
 import com.rumi.iam.domain.repository.PasswordResetTokenRepository;
 import com.rumi.iam.domain.repository.UserRepository;
-import com.rumi.iam.domain.service.GeneratedResetToken;
 import com.rumi.iam.domain.service.PasswordHasher;
-import com.rumi.iam.domain.service.PasswordResetNotifier;
 import com.rumi.iam.domain.service.ResetTokenGenerator;
 import com.rumi.iam.domain.service.TokenIssuer;
 import com.rumi.iam.domain.service.TokenVersionStore;
@@ -42,8 +40,7 @@ public class AuthenticationApplicationService {
     private final TokenIssuer tokenIssuer;
     private final PasswordResetTokenRepository resetTokenRepository;
     private final ResetTokenGenerator resetTokenGenerator;
-    private final PasswordResetNotifier passwordResetNotifier;
-    private final PasswordResetPolicy passwordResetPolicy;
+    private final ResetLinkIssuer resetLinks;
     private final TokenVersionStore tokenVersions;
     private final UserProfilePublisher profiles;
     private final AuditEntryRepository audit;
@@ -57,8 +54,7 @@ public class AuthenticationApplicationService {
             TokenIssuer tokenIssuer,
             PasswordResetTokenRepository resetTokenRepository,
             ResetTokenGenerator resetTokenGenerator,
-            PasswordResetNotifier passwordResetNotifier,
-            PasswordResetPolicy passwordResetPolicy,
+            ResetLinkIssuer resetLinks,
             TokenVersionStore tokenVersions,
             UserProfilePublisher profiles,
             AuditEntryRepository audit,
@@ -69,8 +65,7 @@ public class AuthenticationApplicationService {
         this.tokenIssuer = tokenIssuer;
         this.resetTokenRepository = resetTokenRepository;
         this.resetTokenGenerator = resetTokenGenerator;
-        this.passwordResetNotifier = passwordResetNotifier;
-        this.passwordResetPolicy = passwordResetPolicy;
+        this.resetLinks = resetLinks;
         this.tokenVersions = tokenVersions;
         this.profiles = profiles;
         this.audit = audit;
@@ -148,20 +143,8 @@ public class AuthenticationApplicationService {
      */
     @Transactional
     public void requestPasswordReset(String email) {
-        findByEmail(email).ifPresent(user -> {
-            Instant now = clock.instant();
-            long issuedLastHour = resetTokenRepository.countIssuedSince(
-                    user.getId(), now.minus(PasswordResetPolicy.RATE_WINDOW));
-            if (issuedLastHour >= passwordResetPolicy.maxRequestsPerHour()) {
-                log.info("Password reset limit reached for user {}; no new link sent", user.getId());
-                return;
-            }
-            resetTokenRepository.invalidateUnusedByUserId(user.getId(), now);
-            GeneratedResetToken generated = resetTokenGenerator.generate();
-            PasswordResetToken token = resetTokenRepository.save(PasswordResetToken.issue(
-                    UUID.randomUUID(), user.getId(), generated.hash(), now, passwordResetPolicy.tokenLifetime()));
-            passwordResetNotifier.notify(user, token, generated.raw());
-        });
+        findByEmail(email).ifPresent(user ->
+                resetLinks.issue(user, ResetLinkIssuer.Purpose.PASSWORD_RESET, clock.instant()));
     }
 
     /**
@@ -175,7 +158,14 @@ public class AuthenticationApplicationService {
         Instant now = clock.instant();
         PasswordResetToken token = findUsableToken(rawToken, now);
         User user = userRepository.findById(token.getUserId()).orElseThrow(InvalidResetTokenException::new);
-        userRepository.save(user.withPasswordHash(passwordHasher.hash(newPassword)));
+        User changed = user.withPasswordHash(passwordHasher.hash(newPassword));
+        if (user.getAccount().status() == UserStatus.PENDING_ACTIVATION) {
+            // An account created by the staff of Rumi (T10c): choosing its password with the link activates it.
+            changed = changed.activate();
+            profiles.publish(changed, now);
+            audit.add(AuditEntry.userAction(user.getId(), user.getRole(), AuditEntry.USER_ACTIVATED, Map.of(), now));
+        }
+        userRepository.save(changed);
         resetTokenRepository.save(token.markUsed(now));
         resetTokenRepository.invalidateUnusedByUserId(user.getId(), now);
     }
