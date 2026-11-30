@@ -18,3 +18,14 @@ rumi:
   messaging:
     # No RabbitMQ in dev: the outbox relay logs the events instead of publishing them.
     enabled: false
+  token-version:
+    # No Redis nor gateway in dev.
+    store: memory
+  platform:
+    bootstrap:
+      # In dev the platform accounts are created when their credentials are in the environment (never in Git):
+      # PLATFORM_ADMIN_EMAIL/PASSWORD and PLATFORM_SUPPORT_EMAIL/PASSWORD.
+      enabled: true
+      support-email: ${PLATFORM_SUPPORT_EMAIL:}
+      support-password: ${PLATFORM_SUPPORT_PASSWORD:}
+      support-name: ${PLATFORM_SUPPORT_NAME:Soporte Rumi}
