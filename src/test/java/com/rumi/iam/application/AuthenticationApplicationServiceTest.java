@@ -1,5 +1,6 @@
 package com.rumi.iam.application;
 
+import com.rumi.iam.domain.model.UserStatus;
 import java.util.List;
 import java.util.ArrayList;
 import com.rumi.iam.domain.model.AuditEntry;
@@ -39,6 +40,7 @@ class AuthenticationApplicationServiceTest {
     private final InMemoryTokenVersionStore tokenVersions = new InMemoryTokenVersionStore();
     private final RecordingIamEventOutbox outbox = new RecordingIamEventOutbox();
     private final List<AuditEntry> audit = new ArrayList<>();
+    private ResetLinkIssuer resetLinks;
     private AuthenticationApplicationService service;
 
     @BeforeEach
@@ -49,9 +51,10 @@ class AuthenticationApplicationServiceTest {
         resetTokenGenerator = new FakeResetTokenGenerator();
         notifier = new CapturingPasswordResetNotifier();
         clock = new MutableClock(UserFixtures.CREATED_AT);
+        resetLinks = new ResetLinkIssuer(resetTokenRepository, resetTokenGenerator, notifier,
+                new PasswordResetPolicy(RESET_TOKEN_LIFETIME, 3), Duration.ofHours(72));
         service = new AuthenticationApplicationService(userRepository, passwordHasher, new FakeTokenIssuer(),
-                resetTokenRepository, resetTokenGenerator, notifier,
-                new PasswordResetPolicy(RESET_TOKEN_LIFETIME, 3), tokenVersions, new UserProfilePublisher(outbox),
+                resetTokenRepository, resetTokenGenerator, resetLinks, tokenVersions, new UserProfilePublisher(outbox),
                 audit::add, clock);
     }
 
@@ -344,6 +347,27 @@ class AuthenticationApplicationServiceTest {
             assertThat(user.getRole()).isEqualTo(registered.getRole());
         });
         assertThat(storedTokenOf(rawToken).getUsedAt()).isEqualTo(clock.instant());
+    }
+
+    @Test
+    void choosingThePasswordWithTheActivationLinkActivatesAnAccountCreatedByTheStaff() {
+        User invited = userRepository.save(User.invite(UUID.randomUUID(), new EmailAddress("carla.rojas@rumi.pe"),
+                "Carla Rojas", Role.RESIDENT, passwordHasher.hash("unknown-secret"), clock.instant()));
+        resetLinks.issue(invited, ResetLinkIssuer.Purpose.ACCOUNT_ACTIVATION, clock.instant());
+        CapturingPasswordResetNotifier.SentLink link = notifier.last().orElseThrow();
+        assertThat(link.activation()).isTrue();
+        assertThat(link.expiresAt()).isEqualTo(clock.instant().plus(Duration.ofHours(72)));
+        assertThatThrownBy(() -> service.signIn("carla.rojas@rumi.pe", NEW_PASSWORD))
+                .isInstanceOf(InvalidCredentialsException.class);
+
+        clock.advance(Duration.ofHours(70));
+        service.resetPassword(link.rawToken(), NEW_PASSWORD);
+
+        assertThat(userRepository.findById(invited.getId()).orElseThrow().getAccount().status())
+                .isEqualTo(UserStatus.ACTIVE);
+        assertThat(outbox.profiles).extracting(event -> event.status()).containsExactly("ACTIVE");
+        assertThat(audit).extracting(AuditEntry::type).containsExactly("USER_ACTIVATED");
+        assertThat(service.signIn("carla.rojas@rumi.pe", NEW_PASSWORD).user().getId()).isEqualTo(invited.getId());
     }
 
     @Test

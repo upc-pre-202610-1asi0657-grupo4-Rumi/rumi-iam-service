@@ -1,0 +1,11 @@
+Hola, {{fullName}}:
+
+El equipo de Rumi creó una cuenta para ti. Para activarla, abre este enlace y elige tu contraseña:
+
+{{link}}
+
+El enlace funciona una sola vez y vence en {{ttlHours}} horas (a las {{expiresAt}}, hora de Lima).
+Si no esperabas este correo, ignóralo: la cuenta no se activará.
+Rumi nunca te pedirá tu contraseña por correo.
+
+Rumi · Kuntur Labs

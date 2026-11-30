@@ -37,6 +37,8 @@ public class EmailPasswordResetNotifier implements PasswordResetNotifier {
 
     static final String TEMPLATE = "password-reset";
     static final String SUBJECT = "Restablece tu contraseña de Rumi";
+    static final String ACTIVATION_TEMPLATE = "account-activation";
+    static final String ACTIVATION_SUBJECT = "Activa tu cuenta de Rumi";
     private static final ZoneId LIMA = ZoneId.of("America/Lima");
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm 'del' dd/MM/yyyy");
     private static final Logger log = LoggerFactory.getLogger(EmailPasswordResetNotifier.class);
@@ -53,8 +55,17 @@ public class EmailPasswordResetNotifier implements PasswordResetNotifier {
 
     @Override
     public void notify(User user, PasswordResetToken token, String rawToken) {
-        EmailMessage message = message(user, token, rawToken);
-        Runnable send = () -> executor.execute(() -> deliver(message));
+        sendAfterCommit(TEMPLATE, message(user, token, rawToken));
+    }
+
+    /** The activation link of an account created by the staff of Rumi (T10c); same delivery rules. */
+    @Override
+    public void notifyActivation(User user, PasswordResetToken token, String rawToken) {
+        sendAfterCommit(ACTIVATION_TEMPLATE, activationMessage(user, token, rawToken));
+    }
+
+    private void sendAfterCommit(String template, EmailMessage message) {
+        Runnable send = () -> executor.execute(() -> deliver(template, message));
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
@@ -78,17 +89,28 @@ public class EmailPasswordResetNotifier implements PasswordResetNotifier {
                 "password-reset:" + token.getId());
     }
 
+    EmailMessage activationMessage(User user, PasswordResetToken token, String rawToken) {
+        long ttlHours = Duration.between(token.getCreatedAt(), token.getExpiresAt()).toHours();
+        EmailTemplates.Rendered rendered = templates.render(ACTIVATION_TEMPLATE, Map.of(
+                "fullName", user.getFullName(),
+                "link", link(properties.baseUrl(), rawToken),
+                "ttlHours", String.valueOf(ttlHours),
+                "expiresAt", TIME.format(token.getExpiresAt().atZone(LIMA))));
+        return new EmailMessage(user.getEmail().value(), ACTIVATION_SUBJECT, rendered.html(), rendered.text(),
+                "account-activation:" + token.getId());
+    }
+
     static String link(String baseUrl, String rawToken) {
         int fragment = baseUrl.indexOf('#');
         String page = fragment < 0 ? baseUrl : baseUrl.substring(0, fragment);
         return page + "#token=" + rawToken;
     }
 
-    private void deliver(EmailMessage message) {
+    private void deliver(String template, EmailMessage message) {
         try {
-            deliveryService.deliver(TEMPLATE, message);
+            deliveryService.deliver(template, message);
         } catch (RuntimeException failure) {
-            log.error("Password reset email {} could not be handled: {}", message.idempotencyKey(),
+            log.error("Email {} could not be handled: {}", message.idempotencyKey(),
                     failure.getClass().getSimpleName());
         }
     }
