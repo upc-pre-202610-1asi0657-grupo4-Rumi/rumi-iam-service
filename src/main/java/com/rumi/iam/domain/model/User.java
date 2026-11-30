@@ -15,6 +15,10 @@ import java.util.UUID;
 public final class User {
 
     public static final int MAX_FULL_NAME_LENGTH = 100;
+    /** The name an anonymized user keeps (Ley 29733): its UUID stays as the anonymous id. */
+    public static final String ANONYMIZED_NAME = "Usuario eliminado";
+    /** Domain of the emails of anonymized users; .invalid can never be delivered (RFC 2606). */
+    public static final String ANONYMIZED_EMAIL_DOMAIN = "anon.rumi.invalid";
 
     private final UUID id;
     private final EmailAddress email;
@@ -91,6 +95,86 @@ public final class User {
     public static User registerResident(UUID id, EmailAddress email, String fullName, String passwordHash,
                                         Instant createdAt) {
         return new User(id, email, fullName, passwordHash, Role.RESIDENT, Set.of(), createdAt);
+    }
+
+    /**
+     * An ADMINISTRATOR or RESIDENT created by a PLATFORM_ADMIN (T10c). It cannot sign in (PENDING_ACTIVATION) until
+     * it chooses its password with the activation link; {@code unusablePasswordHash} is the hash of a random secret
+     * nobody knows.
+     */
+    public static User invite(UUID id, EmailAddress email, String fullName, Role role, String unusablePasswordHash,
+                              Instant createdAt) {
+        if (role != Role.ADMINISTRATOR && role != Role.RESIDENT) {
+            throw new IllegalArgumentException("Only an ADMINISTRATOR or a RESIDENT is created this way");
+        }
+        return new User(id, email, fullName, unusablePasswordHash, role, Set.of(), createdAt,
+                new AccountState(UserStatus.PENDING_ACTIVATION, 0, null, null, null));
+    }
+
+    /**
+     * A PLATFORM_SUPPORT account created by a PLATFORM_ADMIN (T10c): pending activation, like {@link #invite}, and
+     * usable only until {@code accessExpiresAt}.
+     */
+    public static User inviteSupport(UUID id, EmailAddress email, String fullName, String unusablePasswordHash,
+                                     Instant accessExpiresAt, Instant createdAt) {
+        Objects.requireNonNull(accessExpiresAt, "A support account needs an access expiry date");
+        if (!accessExpiresAt.isAfter(createdAt)) {
+            throw new IllegalArgumentException("The access of a support account must end in the future");
+        }
+        return new User(id, email, fullName, unusablePasswordHash, Role.PLATFORM_SUPPORT, Set.of(), createdAt,
+                new AccountState(UserStatus.PENDING_ACTIVATION, 0, null, accessExpiresAt, null));
+    }
+
+    /** The user chose its password with the activation link: it may sign in. */
+    public User activate() {
+        if (account.status() != UserStatus.PENDING_ACTIVATION) {
+            throw new IllegalStateException("Only an account pending activation can be activated");
+        }
+        return with(account.withStatus(UserStatus.ACTIVE));
+    }
+
+    /** The same user with another full name (corrected by the staff of Rumi). */
+    public User rename(String newFullName) {
+        requireNotDeleted();
+        return new User(id, email, newFullName, passwordHash, role, buildingIds, createdAt, account);
+    }
+
+    /**
+     * ADMINISTRATOR to RESIDENT or back (T10c). Only for a user without buildings: in a building the role is what the
+     * user is there (its administrator or a resident), so it changes with the building, not here. Its tokens stop
+     * working, since they carry the old role.
+     */
+    public User changeRole(Role newRole) {
+        requireNotDeleted();
+        boolean buildingRoles = (role == Role.ADMINISTRATOR || role == Role.RESIDENT)
+                && (newRole == Role.ADMINISTRATOR || newRole == Role.RESIDENT);
+        if (!buildingRoles) {
+            throw new IllegalStateException("Only ADMINISTRATOR and RESIDENT can be changed into each other");
+        }
+        if (newRole == role) {
+            throw new IllegalStateException("The user already has that role");
+        }
+        if (!buildingIds.isEmpty()) {
+            throw new IllegalStateException("The user belongs to a building: its role there changes with the building");
+        }
+        return new User(id, email, fullName, passwordHash, newRole, buildingIds, createdAt,
+                account.withNewTokenVersion());
+    }
+
+    /**
+     * Deletes the personal data of the user (Ley 29733) and keeps its UUID as the anonymous id, which is all the audit
+     * log, the payments and the alerts hold: the email becomes {@code deleted+<uuid>@anon.rumi.invalid}, the name
+     * {@value #ANONYMIZED_NAME}, the password unusable, it leaves its buildings and its tokens stop working. The staff
+     * of Rumi is not anonymized this way.
+     */
+    public User anonymize(String unusablePasswordHash) {
+        requireNotDeleted();
+        if (role.isPlatform()) {
+            throw new IllegalStateException("The staff of Rumi is not anonymized");
+        }
+        return new User(id, new EmailAddress("deleted+" + id + "@" + ANONYMIZED_EMAIL_DOMAIN), ANONYMIZED_NAME,
+                unusablePasswordHash, role, Set.of(), createdAt,
+                account.withStatus(UserStatus.DELETED).withNewTokenVersion());
     }
 
     /**
