@@ -31,7 +31,7 @@ class TokenReissueApplicationServiceTest {
     @Test
     void reissuesATokenWithTheCurrentBuildingsAndTheOriginalSignInTime() {
         users.save(UserFixtures.administrator().linkBuilding(BUILDING_ID));
-        validTokens.put("current", new AccessTokenClaims(UserFixtures.USER_ID, SIGNED_IN_AT));
+        validTokens.put("current", new AccessTokenClaims(UserFixtures.USER_ID, SIGNED_IN_AT, 0));
 
         AuthenticatedUser reissued = service.reissue(UserFixtures.USER_ID, "current");
 
@@ -41,9 +41,25 @@ class TokenReissueApplicationServiceTest {
     }
 
     @Test
+    void refusesToReissueForASuspendedUserOrATokenOfAnOlderVersion() {
+        users.save(UserFixtures.administrator().revokeSessions());
+        validTokens.put("old", new AccessTokenClaims(UserFixtures.USER_ID, SIGNED_IN_AT, 0));
+        validTokens.put("current", new AccessTokenClaims(UserFixtures.USER_ID, SIGNED_IN_AT, 1));
+
+        assertThatThrownBy(() -> service.reissue(UserFixtures.USER_ID, "old"))
+                .isInstanceOf(InvalidAccessTokenException.class);
+        assertThat(service.reissue(UserFixtures.USER_ID, "current")).isNotNull();
+
+        users.save(users.findById(UserFixtures.USER_ID).orElseThrow().suspend());
+        validTokens.put("after-suspension", new AccessTokenClaims(UserFixtures.USER_ID, SIGNED_IN_AT, 2));
+        assertThatThrownBy(() -> service.reissue(UserFixtures.USER_ID, "after-suspension"))
+                .isInstanceOf(InvalidAccessTokenException.class);
+    }
+
+    @Test
     void stillReissuesRightAtTheMaximumSessionAge() {
         users.save(UserFixtures.administrator());
-        validTokens.put("current", new AccessTokenClaims(UserFixtures.USER_ID, SIGNED_IN_AT));
+        validTokens.put("current", new AccessTokenClaims(UserFixtures.USER_ID, SIGNED_IN_AT, 0));
         clock.setInstant(SIGNED_IN_AT.plus(Duration.ofHours(12)));
 
         assertThat(service.reissue(UserFixtures.USER_ID, "current")).isNotNull();
@@ -52,7 +68,7 @@ class TokenReissueApplicationServiceTest {
     @Test
     void comparesAtTheSecondPrecisionOfTheAuthTimeClaim() {
         users.save(UserFixtures.administrator());
-        validTokens.put("current", new AccessTokenClaims(UserFixtures.USER_ID, SIGNED_IN_AT));
+        validTokens.put("current", new AccessTokenClaims(UserFixtures.USER_ID, SIGNED_IN_AT, 0));
         clock.setInstant(SIGNED_IN_AT.plus(Duration.ofHours(12)).plusMillis(400));
 
         assertThat(service.reissue(UserFixtures.USER_ID, "current")).isNotNull();
@@ -61,7 +77,7 @@ class TokenReissueApplicationServiceTest {
     @Test
     void refusesToReissueWhenThePasswordSignInIsOlderThanTwelveHours() {
         users.save(UserFixtures.administrator());
-        validTokens.put("current", new AccessTokenClaims(UserFixtures.USER_ID, SIGNED_IN_AT));
+        validTokens.put("current", new AccessTokenClaims(UserFixtures.USER_ID, SIGNED_IN_AT, 0));
         clock.setInstant(SIGNED_IN_AT.plus(Duration.ofHours(12)).plusSeconds(1));
 
         assertThatThrownBy(() -> service.reissue(UserFixtures.USER_ID, "current"))
@@ -72,7 +88,7 @@ class TokenReissueApplicationServiceTest {
     @Test
     void refusesATokenWithoutAuthTime() {
         users.save(UserFixtures.administrator());
-        validTokens.put("legacy", new AccessTokenClaims(UserFixtures.USER_ID, null));
+        validTokens.put("legacy", new AccessTokenClaims(UserFixtures.USER_ID, null, 0));
 
         assertThatThrownBy(() -> service.reissue(UserFixtures.USER_ID, "legacy"))
                 .isInstanceOf(SessionExpiredException.class);
@@ -90,7 +106,7 @@ class TokenReissueApplicationServiceTest {
     @Test
     void refusesTheTokenOfAnotherUser() {
         users.save(UserFixtures.administrator());
-        validTokens.put("someone-else", new AccessTokenClaims(UUID.randomUUID(), SIGNED_IN_AT));
+        validTokens.put("someone-else", new AccessTokenClaims(UUID.randomUUID(), SIGNED_IN_AT, 0));
 
         assertThatThrownBy(() -> service.reissue(UserFixtures.USER_ID, "someone-else"))
                 .isInstanceOf(InvalidAccessTokenException.class);
@@ -98,7 +114,7 @@ class TokenReissueApplicationServiceTest {
 
     @Test
     void refusesAUserThatNoLongerExists() {
-        validTokens.put("current", new AccessTokenClaims(UserFixtures.USER_ID, SIGNED_IN_AT));
+        validTokens.put("current", new AccessTokenClaims(UserFixtures.USER_ID, SIGNED_IN_AT, 0));
 
         assertThatThrownBy(() -> service.reissue(UserFixtures.USER_ID, "current"))
                 .isInstanceOf(InvalidAccessTokenException.class);

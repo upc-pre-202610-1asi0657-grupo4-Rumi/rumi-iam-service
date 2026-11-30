@@ -23,6 +23,12 @@ spring:
           time_zone: UTC
         type:
           preferred_instant_jdbc_type: TIMESTAMP
+  data:
+    redis:
+      # Redis of the internal network where the token versions live (T10a); the gateway reads the same keys.
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      timeout: 2s
   rabbitmq:
     host: ${RABBITMQ_HOST:localhost}
     port: ${RABBITMQ_PORT:5672}
@@ -63,6 +69,21 @@ rumi:
       # payload may carry an email address (AlertContactChanged), so failed events are not kept either.
       retention: ${OUTBOX_RETENTION:P7D}
       cron: "0 0 3 * * *"
+  token-version:
+    # redis (default: what the gateway reads) or memory (dev profile and tests).
+    store: ${TOKEN_VERSION_STORE:redis}
+  platform:
+    # Support accounts past their access expiry date are marked EXPIRED (and their tokens revoked) this often.
+    support-expiry-check: ${PLATFORM_SUPPORT_EXPIRY_CHECK:PT1M}
+    # Longest access a support account can get when it is created.
+    support-max-access: ${PLATFORM_SUPPORT_MAX_ACCESS:P90D}
+    # Platform administrators created at startup (README, "Platform accounts"). Off by default; the password comes
+    # only from the environment and is never logged. Fills a free slot (at most 2) and is idempotent.
+    bootstrap:
+      enabled: ${PLATFORM_BOOTSTRAP_ENABLED:false}
+      admin-email: ${PLATFORM_ADMIN_EMAIL:}
+      admin-password: ${PLATFORM_ADMIN_PASSWORD:}
+      admin-name: ${PLATFORM_ADMIN_NAME:Admin Rumi}
   security:
     jwt:
       # HS256 key shared with rumi-api-gateway. Required, at least 32 bytes; there is no default on purpose.

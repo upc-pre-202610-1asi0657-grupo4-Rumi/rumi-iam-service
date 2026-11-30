@@ -4,6 +4,7 @@ import com.rumi.iam.domain.model.EmailAddress;
 import com.rumi.iam.domain.model.PasswordPolicy;
 import com.rumi.iam.domain.model.PasswordResetToken;
 import com.rumi.iam.domain.model.User;
+import com.rumi.iam.domain.model.UserStatus;
 import com.rumi.iam.domain.repository.PasswordResetTokenRepository;
 import com.rumi.iam.domain.repository.UserRepository;
 import com.rumi.iam.domain.service.GeneratedResetToken;
@@ -11,6 +12,7 @@ import com.rumi.iam.domain.service.PasswordHasher;
 import com.rumi.iam.domain.service.PasswordResetNotifier;
 import com.rumi.iam.domain.service.ResetTokenGenerator;
 import com.rumi.iam.domain.service.TokenIssuer;
+import com.rumi.iam.domain.service.TokenVersionStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -18,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -38,6 +41,7 @@ public class AuthenticationApplicationService {
     private final ResetTokenGenerator resetTokenGenerator;
     private final PasswordResetNotifier passwordResetNotifier;
     private final PasswordResetPolicy passwordResetPolicy;
+    private final TokenVersionStore tokenVersions;
     private final Clock clock;
 
     private volatile String dummyHash;
@@ -50,6 +54,7 @@ public class AuthenticationApplicationService {
             ResetTokenGenerator resetTokenGenerator,
             PasswordResetNotifier passwordResetNotifier,
             PasswordResetPolicy passwordResetPolicy,
+            TokenVersionStore tokenVersions,
             Clock clock
     ) {
         this.userRepository = userRepository;
@@ -59,6 +64,7 @@ public class AuthenticationApplicationService {
         this.resetTokenGenerator = resetTokenGenerator;
         this.passwordResetNotifier = passwordResetNotifier;
         this.passwordResetPolicy = passwordResetPolicy;
+        this.tokenVersions = tokenVersions;
         this.clock = clock;
     }
 
@@ -95,6 +101,7 @@ public class AuthenticationApplicationService {
      * Checks the credentials and issues a token. An unknown email and a wrong password fail the same way,
      * and both run one hash comparison so that the response time does not tell them apart.
      */
+    @Transactional
     public AuthenticatedUser signIn(String email, String password) {
         Optional<User> user = findByEmail(email);
         String hash = user.map(User::getPasswordHash).orElseGet(this::dummyHash);
@@ -102,7 +109,16 @@ public class AuthenticationApplicationService {
         if (user.isEmpty() || !matches) {
             throw new InvalidCredentialsException();
         }
-        return new AuthenticatedUser(user.get(), tokenIssuer.issue(user.get(), clock.instant()));
+        // Only after the right password, so the answer never tells whether an email is registered.
+        Instant now = clock.instant().truncatedTo(ChronoUnit.SECONDS);
+        UserStatus status = user.get().statusAt(now);
+        if (status != UserStatus.ACTIVE) {
+            throw new AccountUnavailableException(status);
+        }
+        User signedIn = userRepository.save(user.get().signedInAt(now));
+        // Keeps the gateway in step with the database, also after Redis lost its data.
+        tokenVersions.publish(signedIn.getId(), signedIn.getAccount().tokenVersion());
+        return new AuthenticatedUser(signedIn, tokenIssuer.issue(signedIn, now));
     }
 
     /**

@@ -42,10 +42,15 @@ public class NimbusAccessTokenReader implements AccessTokenReader {
         }
         try {
             Jwt jwt = decoder.decode(token);
-            return Optional.of(new AccessTokenClaims(UUID.fromString(jwt.getSubject()), authTime(jwt)));
+            return Optional.of(new AccessTokenClaims(UUID.fromString(jwt.getSubject()), authTime(jwt),
+                    tokenVersion(jwt)));
         } catch (JwtException | IllegalArgumentException | NullPointerException invalid) {
             return Optional.empty();
         }
+    }
+
+    private static int tokenVersion(Jwt jwt) {
+        return jwt.getClaims().get(JwtClaimNames.TOKEN_VERSION) instanceof Number version ? version.intValue() : 0;
     }
 
     private static Instant authTime(Jwt jwt) {

@@ -22,7 +22,8 @@ import java.util.UUID;
 
 /**
  * Issues the HS256 tokens that rumi-api-gateway validates: {@code sub} is the user id, {@code role} a single
- * role name and {@code buildingIds} a list of building ids that is present even when it is empty.
+ * role name, {@code buildingIds} a list of building ids that is present even when it is empty, and {@code tv} the
+ * token version of the user.
  */
 @Component
 public class NimbusJwtTokenIssuer implements TokenIssuer {
@@ -52,6 +53,7 @@ public class NimbusJwtTokenIssuer implements TokenIssuer {
                 .claim(JwtClaimNames.ROLE, user.getRole().name())
                 .claim(JwtClaimNames.BUILDING_IDS, buildingIds)
                 .claim(JwtClaimNames.AUTH_TIME, authTime.getEpochSecond())
+                .claim(JwtClaimNames.TOKEN_VERSION, user.getAccount().tokenVersion())
                 .build();
         JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).build();
 

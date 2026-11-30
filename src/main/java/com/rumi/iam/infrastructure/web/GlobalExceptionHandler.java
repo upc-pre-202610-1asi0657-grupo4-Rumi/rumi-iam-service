@@ -1,10 +1,14 @@
 package com.rumi.iam.infrastructure.web;
 
+import com.rumi.iam.application.AccountUnavailableException;
 import com.rumi.iam.application.EmailAlreadyRegisteredException;
 import com.rumi.iam.application.InvalidAccessTokenException;
 import com.rumi.iam.application.InvalidCredentialsException;
 import com.rumi.iam.application.InvalidResetTokenException;
+import com.rumi.iam.application.PlatformAccessDeniedException;
+import com.rumi.iam.application.PlatformActionConflictException;
 import com.rumi.iam.application.SessionExpiredException;
+import com.rumi.iam.application.UserNotFoundException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -76,6 +80,21 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(AlertPhoneNotFoundException.class)
     public ProblemDetail handleAlertPhoneNotFound(AlertPhoneNotFoundException exception) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, exception.getMessage());
+    }
+
+    @ExceptionHandler({PlatformAccessDeniedException.class, AccountUnavailableException.class})
+    public ProblemDetail handleForbidden(RuntimeException exception) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, exception.getMessage());
+    }
+
+    @ExceptionHandler(UserNotFoundException.class)
+    public ProblemDetail handleUserNotFound(UserNotFoundException exception) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, exception.getMessage());
+    }
+
+    @ExceptionHandler(PlatformActionConflictException.class)
+    public ProblemDetail handlePlatformConflict(PlatformActionConflictException exception) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, exception.getMessage());
     }
 
     @ExceptionHandler(IllegalArgumentException.class)
