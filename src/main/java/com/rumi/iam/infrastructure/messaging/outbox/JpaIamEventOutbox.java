@@ -1,5 +1,6 @@
 package com.rumi.iam.infrastructure.messaging.outbox;
 
+import com.rumi.iam.domain.event.UserProfileChanged;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.rumi.iam.domain.event.AlertContactChanged;
@@ -28,6 +29,13 @@ public class JpaIamEventOutbox implements IamEventOutbox {
     public void add(AlertContactChanged event) {
         repository.save(new OutboxEventJpaEntity(
                 event.eventId(), event.userId(), AlertContactChanged.EVENT_TYPE, toJson(event), event.occurredAt()));
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void add(UserProfileChanged event) {
+        repository.save(new OutboxEventJpaEntity(
+                event.eventId(), event.userId(), UserProfileChanged.EVENT_TYPE, toJson(event), event.occurredAt()));
     }
 
     private String toJson(Object event) {

@@ -1,5 +1,8 @@
 package com.rumi.iam.application;
 
+import java.util.List;
+import java.util.ArrayList;
+import com.rumi.iam.domain.model.AuditEntry;
 import com.rumi.iam.UserFixtures;
 import com.rumi.iam.domain.event.AlertContactChanged;
 import com.rumi.iam.domain.model.DevicePlatform;
@@ -29,26 +32,43 @@ class BuildingMembershipApplicationServiceTest {
     private final InMemoryProcessedEventRepository processedEvents = new InMemoryProcessedEventRepository();
     private final RecordingIamEventOutbox outbox = new RecordingIamEventOutbox();
     private final InMemoryDeviceTokenRepository deviceTokens = new InMemoryDeviceTokenRepository();
+    private final List<AuditEntry> audit = new ArrayList<>();
     private final BuildingMembershipApplicationService service = new BuildingMembershipApplicationService(
             users, processedEvents, new AlertContactPublisher(deviceTokens, new InMemoryAlertPhoneRepository(), outbox),
-            Clock.fixed(NOW, ZoneOffset.UTC));
+            audit::add, Clock.fixed(NOW, ZoneOffset.UTC));
 
     @Test
     void linksTheAdministratorToTheBuildingItRegistered() {
         users.save(UserFixtures.administrator());
         UUID eventId = UUID.randomUUID();
 
-        assertThat(service.linkAdministrator(eventId, BUILDING_ID, UserFixtures.USER_ID)).isTrue();
+        assertThat(service.linkAdministrator(eventId, BUILDING_ID, UserFixtures.USER_ID, NOW)).isTrue();
 
         assertThat(users.findById(UserFixtures.USER_ID).orElseThrow().getBuildingIds()).containsExactly(BUILDING_ID);
         assertThat(processedEvents.processed).containsEntry(eventId, "BuildingRegistered");
+        assertThat(audit).singleElement().satisfies(entry -> {
+            assertThat(entry.eventId()).isEqualTo(eventId);
+            assertThat(entry.type()).isEqualTo("BUILDING_REGISTERED");
+            assertThat(entry.source()).isEqualTo("building");
+            assertThat(entry.subjectUserId()).isEqualTo(UserFixtures.USER_ID);
+            assertThat(entry.subjectBuildingId()).isEqualTo(BUILDING_ID);
+        });
+    }
+
+    @Test
+    void aLinkThatAlreadyExistedIsNotAuditedAgain() {
+        users.save(UserFixtures.administrator().linkBuilding(BUILDING_ID));
+
+        assertThat(service.linkAdministrator(UUID.randomUUID(), BUILDING_ID, UserFixtures.USER_ID, NOW)).isTrue();
+
+        assertThat(audit).isEmpty();
     }
 
     @Test
     void aNewLinkStoresTheAlertContactWithAllTheBuildingsOfTheUser() {
         users.save(UserFixtures.administrator().linkBuilding(OTHER_BUILDING_ID));
 
-        service.linkAdministrator(UUID.randomUUID(), BUILDING_ID, UserFixtures.USER_ID);
+        service.linkAdministrator(UUID.randomUUID(), BUILDING_ID, UserFixtures.USER_ID, NOW);
 
         assertThat(outbox.events).singleElement().satisfies(event -> {
             assertThat(event.userId()).isEqualTo(UserFixtures.USER_ID);
@@ -65,7 +85,7 @@ class BuildingMembershipApplicationServiceTest {
         deviceTokens.save(DeviceToken.register(UUID.randomUUID(), UserFixtures.USER_ID, "fcm-token-of-the-phone",
                 DevicePlatform.ANDROID, NOW));
 
-        service.linkAdministrator(UUID.randomUUID(), BUILDING_ID, UserFixtures.USER_ID);
+        service.linkAdministrator(UUID.randomUUID(), BUILDING_ID, UserFixtures.USER_ID, NOW);
 
         assertThat(outbox.events).singleElement().satisfies(event -> assertThat(event.devices())
                 .extracting(AlertContactChanged.Device::token).containsExactly("fcm-token-of-the-phone"));
@@ -76,7 +96,7 @@ class BuildingMembershipApplicationServiceTest {
         UUID residentId = UUID.randomUUID();
         users.save(resident(residentId));
 
-        service.linkResident(UUID.randomUUID(), BUILDING_ID, residentId);
+        service.linkResident(UUID.randomUUID(), BUILDING_ID, residentId, NOW);
 
         assertThat(outbox.events).singleElement().satisfies(event -> {
             assertThat(event.userId()).isEqualTo(residentId);
@@ -89,10 +109,10 @@ class BuildingMembershipApplicationServiceTest {
     void anEventDeliveredAgainIsDiscardedByItsEventId() {
         users.save(UserFixtures.administrator());
         UUID eventId = UUID.randomUUID();
-        service.linkAdministrator(eventId, BUILDING_ID, UserFixtures.USER_ID);
+        service.linkAdministrator(eventId, BUILDING_ID, UserFixtures.USER_ID, NOW);
 
         // Same eventId: discarded, whatever the payload says.
-        assertThat(service.linkAdministrator(eventId, OTHER_BUILDING_ID, UserFixtures.USER_ID)).isFalse();
+        assertThat(service.linkAdministrator(eventId, OTHER_BUILDING_ID, UserFixtures.USER_ID, NOW)).isFalse();
 
         assertThat(users.findById(UserFixtures.USER_ID).orElseThrow().getBuildingIds()).containsExactly(BUILDING_ID);
         assertThat(processedEvents.processed).hasSize(1);
@@ -103,7 +123,7 @@ class BuildingMembershipApplicationServiceTest {
     void aSecondEventForABuildingAlreadyLinkedChangesNothing() {
         users.save(UserFixtures.administrator().linkBuilding(BUILDING_ID));
 
-        assertThat(service.linkAdministrator(UUID.randomUUID(), BUILDING_ID, UserFixtures.USER_ID)).isTrue();
+        assertThat(service.linkAdministrator(UUID.randomUUID(), BUILDING_ID, UserFixtures.USER_ID, NOW)).isTrue();
 
         assertThat(users.findById(UserFixtures.USER_ID).orElseThrow().getBuildingIds()).containsExactly(BUILDING_ID);
         assertThat(outbox.events).as("nothing changed, so nothing to publish").isEmpty();
@@ -113,7 +133,7 @@ class BuildingMembershipApplicationServiceTest {
     void anUnknownUserIsRejectedAndTheEventIsNotMarkedAsProcessed() {
         UUID eventId = UUID.randomUUID();
 
-        assertThatThrownBy(() -> service.linkAdministrator(eventId, BUILDING_ID, UserFixtures.USER_ID))
+        assertThatThrownBy(() -> service.linkAdministrator(eventId, BUILDING_ID, UserFixtures.USER_ID, NOW))
                 .isInstanceOf(MembershipRejectedException.class)
                 .hasMessage("User " + UserFixtures.USER_ID + " does not exist");
         assertThat(processedEvents.processed).isEmpty();
@@ -126,7 +146,7 @@ class BuildingMembershipApplicationServiceTest {
         users.save(resident(residentId));
         UUID eventId = UUID.randomUUID();
 
-        assertThat(service.linkResident(eventId, BUILDING_ID, residentId)).isTrue();
+        assertThat(service.linkResident(eventId, BUILDING_ID, residentId, NOW)).isTrue();
 
         assertThat(users.findById(residentId).orElseThrow().getBuildingIds()).containsExactly(BUILDING_ID);
         assertThat(processedEvents.processed).containsEntry(eventId, "ResidentJoinedBuilding");
@@ -137,9 +157,9 @@ class BuildingMembershipApplicationServiceTest {
         UUID residentId = UUID.randomUUID();
         users.save(resident(residentId));
         UUID eventId = UUID.randomUUID();
-        service.linkResident(eventId, BUILDING_ID, residentId);
+        service.linkResident(eventId, BUILDING_ID, residentId, NOW);
 
-        assertThat(service.linkResident(eventId, OTHER_BUILDING_ID, residentId)).isFalse();
+        assertThat(service.linkResident(eventId, OTHER_BUILDING_ID, residentId, NOW)).isFalse();
 
         assertThat(users.findById(residentId).orElseThrow().getBuildingIds()).containsExactly(BUILDING_ID);
         assertThat(processedEvents.processed).hasSize(1);
@@ -149,7 +169,7 @@ class BuildingMembershipApplicationServiceTest {
     void anAdministratorCannotJoinABuildingAsAResident() {
         users.save(UserFixtures.administrator());
 
-        assertThatThrownBy(() -> service.linkResident(UUID.randomUUID(), BUILDING_ID, UserFixtures.USER_ID))
+        assertThatThrownBy(() -> service.linkResident(UUID.randomUUID(), BUILDING_ID, UserFixtures.USER_ID, NOW))
                 .isInstanceOf(MembershipRejectedException.class)
                 .hasMessage("User " + UserFixtures.USER_ID + " is not a resident");
         assertThat(users.findById(UserFixtures.USER_ID).orElseThrow().getBuildingIds()).isEmpty();
@@ -160,7 +180,7 @@ class BuildingMembershipApplicationServiceTest {
     void anUnknownResidentIsRejected() {
         UUID residentId = UUID.randomUUID();
 
-        assertThatThrownBy(() -> service.linkResident(UUID.randomUUID(), BUILDING_ID, residentId))
+        assertThatThrownBy(() -> service.linkResident(UUID.randomUUID(), BUILDING_ID, residentId, NOW))
                 .isInstanceOf(MembershipRejectedException.class)
                 .hasMessage("User " + residentId + " does not exist");
     }
@@ -176,7 +196,7 @@ class BuildingMembershipApplicationServiceTest {
         users.save(new User(residentId, new EmailAddress("luis@rumi.pe"), "Luis Quispe", UserFixtures.PASSWORD_HASH,
                 Role.RESIDENT, Set.of(), UserFixtures.CREATED_AT));
 
-        assertThatThrownBy(() -> service.linkAdministrator(UUID.randomUUID(), BUILDING_ID, residentId))
+        assertThatThrownBy(() -> service.linkAdministrator(UUID.randomUUID(), BUILDING_ID, residentId, NOW))
                 .isInstanceOf(MembershipRejectedException.class)
                 .hasMessage("User " + residentId + " is not an administrator");
         assertThat(users.findById(residentId).orElseThrow().getBuildingIds()).isEmpty();

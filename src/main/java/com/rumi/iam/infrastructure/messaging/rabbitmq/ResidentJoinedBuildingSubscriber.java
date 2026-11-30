@@ -37,7 +37,8 @@ public class ResidentJoinedBuildingSubscriber {
     public void onResidentJoinedBuilding(Message message) {
         ResidentJoinedBuildingMessage event = read(message);
         try {
-            boolean applied = membershipService.linkResident(event.eventId(), event.buildingId(), event.residentId());
+            boolean applied = membershipService.linkResident(event.eventId(), event.buildingId(), event.residentId(),
+                    event.occurredAt());
             if (applied) {
                 LOGGER.info("Linked resident {} to building {} (event {})",
                         event.residentId(), event.buildingId(), event.eventId());

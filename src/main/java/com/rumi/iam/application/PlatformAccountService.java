@@ -42,13 +42,15 @@ public class PlatformAccountService {
     private final UserRepository users;
     private final AuditEntryRepository audit;
     private final TokenVersionStore tokenVersions;
+    private final UserProfilePublisher profiles;
     private final Clock clock;
 
     public PlatformAccountService(UserRepository users, AuditEntryRepository audit, TokenVersionStore tokenVersions,
-                                  Clock clock) {
+                                  UserProfilePublisher profiles, Clock clock) {
         this.users = users;
         this.audit = audit;
         this.tokenVersions = tokenVersions;
+        this.profiles = profiles;
         this.clock = clock;
     }
 
@@ -88,6 +90,7 @@ public class PlatformAccountService {
         for (User account : due) {
             User expired = users.save(account.expire());
             tokenVersions.publish(expired.getId(), expired.getAccount().tokenVersion());
+            profiles.publish(expired, now);
             audit.add(AuditEntry.iamAction(null, null, expired.getId(), "PLATFORM_SUPPORT_ACCESS_EXPIRED", null,
                     Map.of("tokenVersion", expired.getAccount().tokenVersion()), now));
             LOGGER.info("Support account {} expired; its tokens were revoked", expired.getId());
@@ -106,6 +109,9 @@ public class PlatformAccountService {
         Instant now = now();
         if (after.getAccount().tokenVersion() != before.getAccount().tokenVersion()) {
             tokenVersions.publish(after.getId(), after.getAccount().tokenVersion());
+        }
+        if (after.getAccount().status() != before.getAccount().status()) {
+            profiles.publish(after, now);
         }
         audit.add(AuditEntry.iamAction(actor.userId(), actor.role(), userId, type, checkedReason, Map.of(
                 "statusBefore", before.getAccount().status().name(),

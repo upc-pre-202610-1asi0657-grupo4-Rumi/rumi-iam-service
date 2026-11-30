@@ -7,4 +7,6 @@ package com.rumi.iam.domain.event;
 public interface IamEventOutbox {
 
     void add(AlertContactChanged event);
+
+    void add(UserProfileChanged event);
 }
