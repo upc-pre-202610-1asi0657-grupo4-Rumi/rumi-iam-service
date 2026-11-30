@@ -45,9 +45,11 @@ bounded contexts of the target architecture defined when the monolith was decomp
 | POST | `/api/v1/platform/users/{id}/session-revocation` | Revoke every token of a user (PLATFORM_ADMIN) | `PlatformReasonRequest` | `204` | T10a | implemented |
 | POST | `/api/v1/platform/users/{id}/suspension` | Suspend a user (PLATFORM_ADMIN) | `PlatformConfirmedRequest` | `204` | T10a | implemented |
 | DELETE | `/api/v1/platform/users/{id}/suspension` | Reactivate a suspended user (PLATFORM_ADMIN) | `PlatformReasonRequest` | `204` | T10a | implemented |
+| GET | `/api/v1/platform/audit` | Actions of the platform (both platform roles) | `actorId`, `subjectUserId`, `types`, `from`, `to`, `page`, `size` | `200` `AuditPageResponse` | T10b | implemented |
+| GET | `/api/v1/platform/audit/users/{id}` | Timeline of a user (both platform roles) | `types`, `from`, `to`, `page`, `size` | `200` `AuditPageResponse` | T10b | implemented |
 | GET | `/api/v1/authentication/health` | Check that the service is running | none | `200` `HealthResponse` | none | skeleton |
 
-Implemented functional endpoints: 13. Skeleton endpoints: 1. The rest of `/api/v1/platform/**` arrives with T10b–e.
+Implemented functional endpoints: 15. Skeleton endpoints: 1. The rest of `/api/v1/platform/**` arrives with T10c–e.
 
 ### Sign-up (US01)
 
@@ -366,6 +368,71 @@ DELETE /api/v1/platform/users/{id}/suspension            {"reason": "..."}
   start once with the other email.
 - **Turn it off afterwards** (`PLATFORM_BOOTSTRAP_ENABLED=false`) and remove the password from `.env`.
 
+### Audit log and events of the platform (T10b)
+
+`audit_entries` holds what happened to each user, in IAM and in the other services, and what the staff of Rumi did.
+Only ids, types, states and amounts: never names, emails, phones or tokens. The subject is the UUID of the user, which
+stays as its anonymous id after it is anonymized, so the history is kept.
+
+| Type | Source | Written |
+|---|---|---|
+| `USER_REGISTERED`, `USER_SIGNED_IN` | iam | At sign-up and at every successful sign-in |
+| `PLATFORM_*` (`PLATFORM_SESSIONS_REVOKED`, `PLATFORM_USER_SUSPENDED`, `PLATFORM_USER_REACTIVATED`, `PLATFORM_SUPPORT_ACCESS_EXPIRED`, `PLATFORM_ADMIN_BOOTSTRAPPED`...) | iam | Each action of the staff, with its `reason`, and of the platform itself |
+| `BUILDING_REGISTERED`, `RESIDENT_JOINED_BUILDING` | building | When IAM links the user to the building (a link that already existed is not recorded again) |
+| `INVITATION_CREATED` | building | Event `InvitationCreated` (queue `rumi.iam.audit`) |
+| `SUBSCRIPTION_CHANGED` | billing | Event `SubscriptionChanged` (queue `rumi.iam.subscription-changed`) |
+| `PAYMENT_RECORDED` | billing | Event `PaymentRecorded` (queue `rumi.iam.audit`) |
+| `ALERT_ACKNOWLEDGED`, `ALERT_RESOLVED` | notification | Events of Notification (queue `rumi.iam.audit`) |
+
+The entries of other services keep the `eventId` of their event, so a redelivered event is recorded once
+(`event_id` is unique). A malformed or incomplete message goes to the dead letter queue (`.dlq`).
+
+**Two views**, for both platform roles (read only; 401 without identity, 403 for any other role):
+
+```
+GET /api/v1/platform/audit/users/{id}?types=USER_SIGNED_IN,PAYMENT_RECORDED&from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z&page=0&size=20
+GET /api/v1/platform/audit?actorId=&subjectUserId=&types=PLATFORM_USER_SUSPENDED&from=&to=&page=0&size=20
+```
+
+The first is everything about one user; the second, every action of the platform (types `PLATFORM_*`), filtered by
+who did it or on whom. Newest first; `from` inclusive, `to` exclusive (ISO-8601); `size` from 1 to 100 (default
+20); `400` for an invalid page, size, period or type.
+
+```json
+{
+  "items": [{
+    "id": "2b9c1d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e", "type": "PLATFORM_USER_SUSPENDED", "source": "iam",
+    "occurredAt": "2026-11-29T15:00:00Z", "actorId": "a1a1a1a1-0000-4000-8000-000000000001",
+    "actorRole": "PLATFORM_ADMIN", "subjectUserId": "d4e5f6a7-b8c9-4d0e-9f1a-2b3c4d5e6f70",
+    "subjectBuildingId": null, "reason": "El usuario reporto el robo de su celular (ticket 1234)",
+    "details": {"statusBefore": "ACTIVE", "statusAfter": "SUSPENDED", "tokenVersion": 1}
+  }],
+  "page": 0, "size": 20, "totalElements": 1, "totalPages": 1
+}
+```
+
+`actorRole` is null for the system and for the entries of other services (IAM does not know the role there).
+
+**Retention.** Every day at 03:30 (`AUDIT_CLEANUP_CRON`) the entries older than `AUDIT_RETENTION` (`P365D`) are
+deleted.
+
+**Events published** (outbox, `rumi.iam.events`):
+
+| Event | Routing key | When | Consumer |
+|---|---|---|---|
+| `UserProfileChanged` | `iam.user-profile.changed` | Sign-up, change of status (suspension, reactivation, expiry), bootstrap; later name changes and anonymization (T10c) | Building (`user_directory`) |
+
+```json
+{"eventId": "6d7e...", "userId": "c1d2...", "fullName": "Ana Torres", "role": "ADMINISTRATOR", "status": "ACTIVE",
+ "occurredAt": "2026-11-29T15:00:00Z"}
+```
+
+Only the name (no email, phone or password), so Building can show the administrator of each building.
+
+**Subscriptions of the users.** `user_subscriptions` keeps each subscription of Billing (one per building) from
+`SubscriptionChanged`, idempotent by `eventId` and ignoring late events; "active" is `status = ACTIVE` and `expires_at`
+in the future. The platform list of users (T10c) uses it to show and sort by subscription.
+
 ### Errors
 
 Every error is an RFC 7807 problem detail (`application/problem+json`). Validation errors list the fields in `errors`:
@@ -387,7 +454,7 @@ Every error is an RFC 7807 problem detail (`application/problem+json`). Validati
 |---|---|
 | `400` | Invalid data (`errors` map), malformed body, `Invalid or expired token.` on reset-password, or an alert phone without consent or with an old consent text |
 | `401` | Wrong credentials on sign-in; no valid `X-User-Id` on device-tokens, users/me/token or the platform; invalid bearer token, token of an older version (revoked) or session older than 12 hours on users/me/token |
-| `403` | Sign-in of a suspended, expired or not activated account; a platform action by a role that may not do it |
+| `403` | Sign-in of a suspended, expired or not activated account; a platform action or a read of the audit log by a role that may not do it |
 | `404` | No alert phone on `GET /api/v1/users/me/alert-phone`; unknown user on the platform |
 | `409` | Email already registered on sign-up; a platform action that does not fit the state of the user, or on one's own account |
 
@@ -553,6 +620,36 @@ expected volume, how bounces and complaints are handled). Until then, a reset to
   running it up.
 
 ### Databases created before this change
+
+T10b (subscriptions of the users and indexes of the audit log):
+
+```sql
+CREATE INDEX audit_entries_actor_idx ON audit_entries (actor_id, occurred_at);
+CREATE INDEX audit_entries_occurred_at_idx ON audit_entries (occurred_at);
+CREATE TABLE user_subscriptions (
+    subscription_id uuid        PRIMARY KEY,
+    user_id         uuid        NOT NULL,
+    building_id     uuid        NOT NULL,
+    plan_code       varchar(20) NOT NULL,
+    status          varchar(20) NOT NULL,
+    starts_at       timestamp,
+    expires_at      timestamp,
+    updated_at      timestamp   NOT NULL
+);
+CREATE INDEX user_subscriptions_user_idx ON user_subscriptions (user_id);
+```
+
+Users registered before T10b are not in the `user_directory` of Building until IAM announces them. Backfill through
+the outbox (the relay publishes the rows):
+
+```sql
+INSERT INTO outbox_events (id, event_id, aggregate_id, event_type, payload, occurred_at, next_attempt_at)
+SELECT gen_random_uuid(), e.event_id, u.id, 'UserProfileChanged',
+       jsonb_build_object('eventId', e.event_id, 'userId', u.id, 'fullName', u.full_name, 'role', u.role,
+                          'status', u.status, 'occurredAt', to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')),
+       now() AT TIME ZONE 'UTC', now() AT TIME ZONE 'UTC'
+FROM users u CROSS JOIN LATERAL (SELECT gen_random_uuid() AS event_id) e;
+```
 
 T10a (platform roles, account state and audit log):
 
