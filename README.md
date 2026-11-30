@@ -47,9 +47,20 @@ bounded contexts of the target architecture defined when the monolith was decomp
 | DELETE | `/api/v1/platform/users/{id}/suspension` | Reactivate a suspended user (PLATFORM_ADMIN) | `PlatformReasonRequest` | `204` | T10a | implemented |
 | GET | `/api/v1/platform/audit` | Actions of the platform (both platform roles) | `actorId`, `subjectUserId`, `types`, `from`, `to`, `page`, `size` | `200` `AuditPageResponse` | T10b | implemented |
 | GET | `/api/v1/platform/audit/users/{id}` | Timeline of a user (both platform roles) | `types`, `from`, `to`, `page`, `size` | `200` `AuditPageResponse` | T10b | implemented |
+| GET | `/api/v1/platform/users` | List users (both platform roles) | `q`, `role`, `status`, `subscribed`, `sort`, `dir`, `page`, `size` | `200` `PlatformUserPageResponse` | T10c | implemented |
+| GET | `/api/v1/platform/users/summary` | Totals and sign-ups of the last 12 months (both) | none | `200` `UserSummaryResponse` | T10c | implemented |
+| GET | `/api/v1/platform/users/{id}` | Detail of a user (both) | none | `200` `PlatformUserDetailResponse` | T10c | implemented |
+| PATCH | `/api/v1/platform/users/{id}` | Correct the name, remove the alert phone (both) | `UpdatePlatformUserRequest` | `204` | T10c | implemented |
+| POST | `/api/v1/platform/users/{id}/password-reset` | Send a reset link (both) | `PlatformReasonRequest` | `202` | T10c | implemented |
+| POST | `/api/v1/platform/users/{id}/activation` | Resend the activation link (both) | `PlatformReasonRequest` | `202` | T10c | implemented |
+| POST | `/api/v1/platform/users` | Create an ADMINISTRATOR or RESIDENT (PLATFORM_ADMIN) | `CreatePlatformUserRequest` | `201` `CreatedAccountResponse` | T10c | implemented |
+| PATCH | `/api/v1/platform/users/{id}/role` | Change ADMINISTRATOR ↔ RESIDENT (PLATFORM_ADMIN) | `ChangeRoleRequest` | `204` | T10c | implemented |
+| POST | `/api/v1/platform/users/{id}/anonymization` | Anonymize a user (PLATFORM_ADMIN) | `PlatformConfirmedRequest` | `204` | T10c | implemented |
+| GET | `/api/v1/platform/support-accounts` | List the support accounts (PLATFORM_ADMIN) | none | `200` `SupportAccountResponse[]` | T10c | implemented |
+| POST | `/api/v1/platform/support-accounts` | Create a support account (PLATFORM_ADMIN) | `CreateSupportAccountRequest` | `201` `CreatedAccountResponse` | T10c | implemented |
 | GET | `/api/v1/authentication/health` | Check that the service is running | none | `200` `HealthResponse` | none | skeleton |
 
-Implemented functional endpoints: 15. Skeleton endpoints: 1. The rest of `/api/v1/platform/**` arrives with T10c–e.
+Implemented functional endpoints: 26. Skeleton endpoints: 1. The rest of `/api/v1/platform/**` arrives with T10d–e.
 
 ### Sign-up (US01)
 
@@ -432,6 +443,60 @@ Only the name (no email, phone or password), so Building can show the administra
 **Subscriptions of the users.** `user_subscriptions` keeps each subscription of Billing (one per building) from
 `SubscriptionChanged`, idempotent by `eventId` and ignoring late events; "active" is `status = ACTIVE` and `expires_at`
 in the future. The platform list of users (T10c) uses it to show and sort by subscription.
+
+### Users and support accounts for the staff (T10c)
+
+| Who | May |
+|---|---|
+| Both platform roles | List, see the detail and the totals; correct the name; remove the alert phone (on the request of the user); send a reset link; resend an activation link |
+| `PLATFORM_ADMIN` only | Create users and support accounts, list the support accounts, change ADMINISTRATOR ↔ RESIDENT, anonymize |
+| Nobody | See or set a password, sign in as another user, set an alert phone (it needs the consent of its owner), see data of a building |
+
+Every write needs a `reason` (10 to 500 characters) and writes an audit entry (`PLATFORM_USER_CREATED`,
+`PLATFORM_SUPPORT_ACCOUNT_CREATED`, `PLATFORM_USER_UPDATED` with the names of the fields changed but not their values,
+`PLATFORM_PASSWORD_RESET_SENT`, `PLATFORM_ACTIVATION_SENT`, `PLATFORM_ROLE_CHANGED`, `PLATFORM_USER_ANONYMIZED`).
+Changing a role and anonymizing also need `confirm: true` and `confirmTarget` equal to the id of the path.
+
+**List** (`GET /api/v1/platform/users`): `q` searches the name and the email (any case; `%` and `_` match literally),
+`role`, `status` (the one that applies now: an active support account past its date is `EXPIRED`), `subscribed`
+(`true`: an active subscription of Billing, from `user_subscriptions`), `sort` = `createdAt` (default) |
+`lastLoginAt` | `subscription`, `dir` = `desc` (default) | `asc`, `page`, `size` (1 to 100). Each item carries its best
+subscription (an active one first) and `totalsByRole` counts every role with the other filters, for the tabs.
+
+**Detail** (`GET /api/v1/platform/users/{id}`): the account, `accessExpiresAt` of a support account, its buildings,
+its subscriptions and the alert phone masked (`+51******321`). Never the password hash nor any data of a building.
+
+**Summary** (`GET /api/v1/platform/users/summary`): `total`, `byRole`, `byStatus` and `signupsByMonth`: the new
+ADMINISTRATOR and RESIDENT accounts of each of the last 12 months, Lima time, the current month included and months
+without sign-ups as 0, for the chart of the summary:
+
+```json
+{"total": 42, "byRole": {"ADMINISTRATOR": 8, "PLATFORM_ADMIN": 1, "PLATFORM_SUPPORT": 2, "RESIDENT": 31},
+ "byStatus": {"ACTIVE": 39, "PENDING_ACTIVATION": 2, "SUSPENDED": 1},
+ "signupsByMonth": [{"month": "2025-12", "count": 0}, "...", {"month": "2026-11", "count": 14}]}
+```
+
+**Accounts created by the staff.** `POST /api/v1/platform/users` (`role` ADMINISTRATOR or RESIDENT) and
+`POST /api/v1/platform/support-accounts` (`accessExpiresAt` in the future and at most `PLATFORM_SUPPORT_MAX_ACCESS`,
+90 days, away) create the account in `PENDING_ACTIVATION`, with a random password nobody knows, and email an
+**activation link** (`PLATFORM_ACTIVATION_TTL`, 72 hours). It is a single-use token like the reset link and opens the
+same page (`PASSWORD_RESET_BASE_URL#token=`, `POST /api/v1/authentication/reset-password`): choosing the password
+activates the account (`USER_ACTIVATED` in its timeline). Until then the sign-in answers `403`.
+`POST .../activation` sends a new link (only while pending); `POST .../password-reset` sends the reset link of US03
+(only to an active account). At most `PASSWORD_RESET_MAX_PER_HOUR` (3) links per user and hour: `409` after that.
+
+**Role change.** Only ADMINISTRATOR ↔ RESIDENT and only for a user without buildings: in a building the role is what
+the user is there (its administrator or a resident), so it changes with the building (T10d moves administrators).
+The tokens of the user stop working (`tv` + 1).
+
+**Anonymization (Ley 29733).** The email becomes `deleted+<uuid>@anon.rumi.invalid`, the name `Usuario eliminado`,
+the password unusable and the status `DELETED`; the alert phone, the devices and the pending links are deleted, it
+leaves its buildings in IAM, its tokens stop working, Notification forgets its contact (`AlertContactChanged` without
+buildings) and Building gets its new name and status (`UserProfileChanged`). The UUID stays as the anonymous id: the
+audit log, the payments and the alerts only ever held it, so the history is kept. An administrator of a building
+cannot be anonymized until the building has another administrator (`409`, T10d), nor can the staff of Rumi.
+Limit: a resident stays in `building_residents` of Building (with the anonymous name) until the backlog item
+"Building: retirar a un residente del edificio" (`ResidentLeftBuilding`).
 
 ### Errors
 
