@@ -1080,7 +1080,7 @@
                     "Authentication"
                 ],
                 "summary": "Sign in",
-                "description": "US02. Returns an HS256 JWT with the claims sub, role, buildingIds and exp, which the API gateway validates on every request.",
+                "description": "US02. Returns an HS256 JWT with the claims sub, role, buildingIds, auth_time, tv (token version) and exp, which the API gateway validates on every request. The role is ADMINISTRATOR or RESIDENT for the users of a building, PLATFORM_ADMIN or PLATFORM_SUPPORT for the staff of Rumi (whose buildingIds is always empty). Only an ACTIVE account signs in: after the right password, a suspended, expired or not activated account gets 403 with the reason in detail.",
                 "operationId": "signIn",
                 "requestBody": {
                     "content": {
@@ -1119,6 +1119,48 @@
                             "application/problem+json": {
                                 "schema": {
                                     "$ref": "#/components/schemas/ProblemDetail"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "The password is right but the account cannot sign in: suspended by the staff of Rumi, a support account past its access date, or an account created by the staff that was not activated yet. Only given after the right password, so it never tells whether an email exists",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                },
+                                "examples": {
+                                    "Suspended": {
+                                        "description": "Suspended",
+                                        "value": {
+                                            "type": "about:blank",
+                                            "title": "Forbidden",
+                                            "status": 403,
+                                            "detail": "This account is suspended. Contact the support of Rumi.",
+                                            "instance": "/api/v1/authentication/sign-in"
+                                        }
+                                    },
+                                    "Support access ended": {
+                                        "description": "Support access ended",
+                                        "value": {
+                                            "type": "about:blank",
+                                            "title": "Forbidden",
+                                            "status": 403,
+                                            "detail": "The access of this account has ended.",
+                                            "instance": "/api/v1/authentication/sign-in"
+                                        }
+                                    },
+                                    "Not activated": {
+                                        "description": "Not activated",
+                                        "value": {
+                                            "type": "about:blank",
+                                            "title": "Forbidden",
+                                            "status": 403,
+                                            "detail": "This account is not activated yet: use the link of the invitation email.",
+                                            "instance": "/api/v1/authentication/sign-in"
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1900,7 +1942,9 @@
                         "description": "Role of the user",
                         "enum": [
                             "ADMINISTRATOR",
-                            "RESIDENT"
+                            "RESIDENT",
+                            "PLATFORM_ADMIN",
+                            "PLATFORM_SUPPORT"
                         ],
                         "example": "ADMINISTRATOR"
                     },
@@ -2192,7 +2236,9 @@
                         "description": "Role of the user",
                         "enum": [
                             "ADMINISTRATOR",
-                            "RESIDENT"
+                            "RESIDENT",
+                            "PLATFORM_ADMIN",
+                            "PLATFORM_SUPPORT"
                         ],
                         "example": "ADMINISTRATOR"
                     }
