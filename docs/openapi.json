@@ -31,6 +31,10 @@
         {
             "name": "Device tokens",
             "description": "Firebase tokens of the devices that receive earthquake alerts (US14)"
+        },
+        {
+            "name": "Platform: users",
+            "description": "Account actions of the staff of Rumi (T10)"
         }
     ],
     "paths": {
@@ -240,6 +244,177 @@
                                 }
                             }
                         }
+                    }
+                }
+            }
+        },
+        "/api/v1/platform/users/{userId}/suspension": {
+            "post": {
+                "tags": [
+                    "Platform: users"
+                ],
+                "summary": "Suspend a user",
+                "description": "The user cannot sign in and its tokens stop working, until it is reactivated. Needs confirm=true and confirmTarget equal to the user id.",
+                "operationId": "suspend",
+                "parameters": [
+                    {
+                        "name": "userId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PlatformConfirmedRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "204": {
+                        "description": "Done; the action was audited"
+                    },
+                    "400": {
+                        "description": "No reason, or no confirmation of the target",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "No valid X-User-Id: the request did not come through the gateway"
+                    },
+                    "403": {
+                        "description": "Not a PLATFORM_ADMIN"
+                    },
+                    "404": {
+                        "description": "No user has that id"
+                    },
+                    "409": {
+                        "description": "Not possible in the current state, or on one's own account"
+                    }
+                }
+            },
+            "delete": {
+                "tags": [
+                    "Platform: users"
+                ],
+                "summary": "Reactivate a suspended user",
+                "operationId": "reactivate",
+                "parameters": [
+                    {
+                        "name": "userId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PlatformReasonRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "204": {
+                        "description": "Done; the action was audited"
+                    },
+                    "400": {
+                        "description": "No reason, or no confirmation of the target",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "No valid X-User-Id: the request did not come through the gateway"
+                    },
+                    "403": {
+                        "description": "Not a PLATFORM_ADMIN"
+                    },
+                    "404": {
+                        "description": "No user has that id"
+                    },
+                    "409": {
+                        "description": "Not possible in the current state, or on one's own account"
+                    }
+                }
+            }
+        },
+        "/api/v1/platform/users/{userId}/session-revocation": {
+            "post": {
+                "tags": [
+                    "Platform: users"
+                ],
+                "summary": "Revoke the sessions of a user",
+                "description": "Raises the token version of the user: every token already issued stops working at the gateway and the user signs in again.",
+                "operationId": "revokeSessions",
+                "parameters": [
+                    {
+                        "name": "userId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PlatformReasonRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "204": {
+                        "description": "Done; the action was audited"
+                    },
+                    "400": {
+                        "description": "No reason, or no confirmation of the target",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "No valid X-User-Id: the request did not come through the gateway"
+                    },
+                    "403": {
+                        "description": "Not a PLATFORM_ADMIN"
+                    },
+                    "404": {
+                        "description": "No user has that id"
+                    },
+                    "409": {
+                        "description": "Not possible in the current state, or on one's own account"
                     }
                 }
             }
@@ -771,6 +946,51 @@
                         }
                     }
                 }
+            },
+            "PlatformConfirmedRequest": {
+                "type": "object",
+                "description": "A destructive platform action: a reason and an explicit confirmation of the target",
+                "properties": {
+                    "reason": {
+                        "type": "string",
+                        "description": "Reason of the action, 10 to 500 characters, without personal data",
+                        "example": "Repeated abuse reported by the administrator of the building (ticket 1240)",
+                        "maxLength": 500,
+                        "minLength": 10
+                    },
+                    "confirm": {
+                        "type": "boolean",
+                        "description": "Must be true: the action is confirmed",
+                        "example": true
+                    },
+                    "confirmTarget": {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Must be the id of the path, so a click on the wrong row cannot go through",
+                        "example": "d4e5f6a7-b8c9-4d0e-9f1a-2b3c4d5e6f70"
+                    }
+                },
+                "required": [
+                    "confirm",
+                    "confirmTarget",
+                    "reason"
+                ]
+            },
+            "PlatformReasonRequest": {
+                "type": "object",
+                "description": "Why the staff of Rumi does this; it goes to the audit log",
+                "properties": {
+                    "reason": {
+                        "type": "string",
+                        "description": "Reason of the action, 10 to 500 characters, without personal data",
+                        "example": "The user reported a lost phone; sessions closed at their request (ticket 1234)",
+                        "maxLength": 500,
+                        "minLength": 10
+                    }
+                },
+                "required": [
+                    "reason"
+                ]
             },
             "DeviceTokenRequest": {
                 "type": "object",

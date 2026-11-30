@@ -42,9 +42,12 @@ bounded contexts of the target architecture defined when the monolith was decomp
 | PUT | `/api/v1/users/me/alert-phone` | Give or change the phone for the SMS of emergency alerts, with consent | `AlertPhoneRequest` | `200` `AlertPhoneResponse` | none | implemented |
 | GET | `/api/v1/users/me/alert-phone` | Read the alert phone, masked | none | `200` `AlertPhoneResponse` / `404` | none | implemented |
 | DELETE | `/api/v1/users/me/alert-phone` | Withdraw the consent and delete the number | none | `204`, empty body | none | implemented |
+| POST | `/api/v1/platform/users/{id}/session-revocation` | Revoke every token of a user (PLATFORM_ADMIN) | `PlatformReasonRequest` | `204` | T10a | implemented |
+| POST | `/api/v1/platform/users/{id}/suspension` | Suspend a user (PLATFORM_ADMIN) | `PlatformConfirmedRequest` | `204` | T10a | implemented |
+| DELETE | `/api/v1/platform/users/{id}/suspension` | Reactivate a suspended user (PLATFORM_ADMIN) | `PlatformReasonRequest` | `204` | T10a | implemented |
 | GET | `/api/v1/authentication/health` | Check that the service is running | none | `200` `HealthResponse` | none | skeleton |
 
-Implemented functional endpoints: 10. Skeleton endpoints: 1.
+Implemented functional endpoints: 13. Skeleton endpoints: 1. The rest of `/api/v1/platform/**` arrives with T10b–e.
 
 ### Sign-up (US01)
 
@@ -308,6 +311,61 @@ PUT /api/v1/users/me/alert-phone
 - Not verified: IAM does not send a code to check that the number belongs to the user (it would cost an SMS and needs
   an SMS sender in IAM). It is a follow-up, with Cognito.
 
+### Platform accounts and revocation (T10a)
+
+Two roles for the staff of Rumi, who reach only `/api/v1/platform/**` (the gateway gives them 403 everywhere else and
+the services refuse them the data of every building, T11). Their tokens carry `buildingIds: []`.
+
+| Role | Accounts | How they are created |
+|---|---|---|
+| `PLATFORM_ADMIN` ("Admin Rumi") | **At most 2** (principal and backup, to recover access if one is lost). The column `platform_admin_slot` (1 or 2, unique) makes the database itself refuse a third | Never by sign-up: by the bootstrap below |
+| `PLATFORM_SUPPORT` ("Soporte Rumi") | Any number, each with a **mandatory access expiry date** (at most `PLATFORM_SUPPORT_MAX_ACCESS`, 90 days) | By a PLATFORM_ADMIN (endpoint in T10c); in the dev profile, also by the bootstrap |
+
+**Account state.** Every user has a `status` (`PENDING_ACTIVATION`, `ACTIVE`, `SUSPENDED`, `EXPIRED`, `DELETED`) and
+only an `ACTIVE` one signs in: a suspended, expired or not activated account answers `403` with the reason, and only
+after the right password (a wrong password is the usual `401`, so the answer never tells whether an email exists).
+`last_login_at` is updated on every sign-in.
+
+**Revocation.** Tokens last 15 minutes and carry `tv`, the token version of the user. Revoking its sessions, suspending
+it or the expiry of a support account raise the version and IAM writes it to Redis (`rumi:tv:<userId>`, internal
+network); the gateway rejects with `401` any token whose `tv` is not the current version, so the tokens already issued
+stop working at once (within the 10 s the gateway reuses a version). The write to Redis happens inside the transaction:
+if Redis fails, the change rolls back, so old tokens are never left valid by mistake. IAM writes the version again on
+every sign-in and, at startup, for every user with revoked tokens, in case Redis lost its data. `POST
+/api/v1/users/me/token` refuses a token of an older version and a user that is not active.
+
+**Support expiry.** Every `PLATFORM_SUPPORT_EXPIRY_CHECK` (1 minute) the support accounts past their date become
+`EXPIRED` and their tokens are revoked; the sign-in already refuses them from that moment.
+
+**Platform actions** (`PLATFORM_ADMIN` only; `PLATFORM_SUPPORT` gets `403`, any other role too):
+
+```json
+POST /api/v1/platform/users/{id}/session-revocation      {"reason": "The user reported a lost phone (ticket 1234)"}
+POST /api/v1/platform/users/{id}/suspension              {"reason": "...", "confirm": true, "confirmTarget": "<id>"}
+DELETE /api/v1/platform/users/{id}/suspension            {"reason": "..."}
+```
+
+- Every write needs a `reason` of 10 to 500 characters without personal data (`400` otherwise); a destructive one also
+  `confirm: true` and `confirmTarget` equal to the id of the path (`400`), so a click on the wrong row cannot go through.
+- A PLATFORM_ADMIN cannot act on its own account (`409`): the other administrator does, which is what the second slot
+  is for. Suspending a suspended user or reactivating an active one is `409`; an unknown id `404`.
+- Each action writes an audit entry (`audit_entries`: actor, role, subject, type, reason, states and token version;
+  never personal data). T10b adds the timeline and the entries of the other services.
+
+**Bootstrap** (`PlatformBootstrap`):
+
+| Variable | Effect |
+|---|---|
+| `PLATFORM_BOOTSTRAP_ENABLED` | `true` turns it on (off by default; always on in the dev profile) |
+| `PLATFORM_ADMIN_EMAIL`, `PLATFORM_ADMIN_PASSWORD` | The PLATFORM_ADMIN to create, in the first free slot |
+| `PLATFORM_SUPPORT_EMAIL`, `PLATFORM_SUPPORT_PASSWORD` | Dev profile only: a PLATFORM_SUPPORT whose access ends after 90 days |
+
+- Credentials only from the environment (`deploy/.env`, never in Git). The password must meet the policy (the service
+  does not start otherwise, and the error does not show it) and **is never logged**: the log shows the masked email.
+- Idempotent: an email already registered, or both slots taken, creates nothing. To create the backup administrator,
+  start once with the other email.
+- **Turn it off afterwards** (`PLATFORM_BOOTSTRAP_ENABLED=false`) and remove the password from `.env`.
+
 ### Errors
 
 Every error is an RFC 7807 problem detail (`application/problem+json`). Validation errors list the fields in `errors`:
@@ -328,9 +386,10 @@ Every error is an RFC 7807 problem detail (`application/problem+json`). Validati
 | Status | When |
 |---|---|
 | `400` | Invalid data (`errors` map), malformed body, `Invalid or expired token.` on reset-password, or an alert phone without consent or with an old consent text |
-| `401` | Wrong credentials on sign-in; no valid `X-User-Id` on device-tokens or users/me/token; invalid bearer token or session older than 12 hours on users/me/token |
-| `404` | No alert phone on `GET /api/v1/users/me/alert-phone` |
-| `409` | Email already registered on sign-up |
+| `401` | Wrong credentials on sign-in; no valid `X-User-Id` on device-tokens, users/me/token or the platform; invalid bearer token, token of an older version (revoked) or session older than 12 hours on users/me/token |
+| `403` | Sign-in of a suspended, expired or not activated account; a platform action by a role that may not do it |
+| `404` | No alert phone on `GET /api/v1/users/me/alert-phone`; unknown user on the platform |
+| `409` | Email already registered on sign-up; a platform action that does not fit the state of the user, or on one's own account |
 
 ## Token contract with the gateway
 
@@ -339,9 +398,10 @@ HS256, signed with `JWT_SECRET` (the same value the gateway uses). Claims:
 | Claim | Value |
 |---|---|
 | `sub` | User id (UUID) |
-| `role` | `ADMINISTRATOR` or `RESIDENT` |
+| `role` | `ADMINISTRATOR`, `RESIDENT`, `PLATFORM_ADMIN` or `PLATFORM_SUPPORT` |
 | `buildingIds` | List of building UUIDs; always present, `[]` for a new administrator |
 | `auth_time` | When the user signed in with a password (epoch seconds, as in OpenID Connect); kept by a reissue |
+| `tv` | Token version of the user (T10a); the gateway rejects a token whose version is not the current one |
 | `iat`, `exp` | Issue and expiration time; `exp` = `iat` + `JWT_EXPIRATION` (15 minutes by default) |
 
 There is no refresh token: before the token expires, the client can get a new one with
@@ -493,6 +553,36 @@ expected volume, how bounces and complaints are handled). Until then, a reset to
   running it up.
 
 ### Databases created before this change
+
+T10a (platform roles, account state and audit log):
+
+```sql
+ALTER TABLE users DROP CONSTRAINT users_role_check;
+ALTER TABLE users ADD CONSTRAINT users_role_check
+    CHECK (role IN ('ADMINISTRATOR', 'RESIDENT', 'PLATFORM_ADMIN', 'PLATFORM_SUPPORT'));
+ALTER TABLE users ADD COLUMN status varchar(20) NOT NULL DEFAULT 'ACTIVE'
+    CHECK (status IN ('PENDING_ACTIVATION', 'ACTIVE', 'SUSPENDED', 'EXPIRED', 'DELETED'));
+ALTER TABLE users ADD COLUMN token_version integer NOT NULL DEFAULT 0 CHECK (token_version >= 0);
+ALTER TABLE users ADD COLUMN last_login_at timestamp;
+ALTER TABLE users ADD COLUMN access_expires_at timestamp;
+ALTER TABLE users ADD COLUMN platform_admin_slot smallint UNIQUE CHECK (platform_admin_slot IN (1, 2));
+ALTER TABLE users ADD CHECK ((role = 'PLATFORM_ADMIN') = (platform_admin_slot IS NOT NULL));
+ALTER TABLE users ADD CHECK ((role = 'PLATFORM_SUPPORT') = (access_expires_at IS NOT NULL));
+CREATE TABLE audit_entries (
+    id                  uuid         PRIMARY KEY,
+    event_id            uuid         NOT NULL UNIQUE,
+    subject_user_id     uuid,
+    subject_building_id uuid,
+    actor_id            uuid,
+    actor_role          varchar(20),
+    type                varchar(60)  NOT NULL,
+    source              varchar(30)  NOT NULL,
+    occurred_at         timestamp    NOT NULL,
+    reason              varchar(500),
+    details             jsonb        NOT NULL
+);
+CREATE INDEX audit_entries_subject_user_idx ON audit_entries (subject_user_id, occurred_at);
+```
 
 The alert phone (SMS of emergency alerts) needs one new table; nothing else changes:
 
