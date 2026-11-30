@@ -4,6 +4,7 @@ import com.rumi.iam.domain.model.UserSubscription;
 import com.rumi.iam.domain.repository.UserSubscriptionRepository;
 import org.springframework.stereotype.Repository;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -24,5 +25,11 @@ public class JpaUserSubscriptionRepository implements UserSubscriptionRepository
     @Override
     public void save(UserSubscription subscription) {
         springDataRepository.save(new UserSubscriptionJpaEntity(subscription));
+    }
+
+    @Override
+    public List<UserSubscription> findByUserId(UUID userId) {
+        return springDataRepository.findByUserIdOrderByUpdatedAtDesc(userId).stream()
+                .map(UserSubscriptionJpaEntity::toDomain).toList();
     }
 }

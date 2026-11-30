@@ -65,7 +65,7 @@ public class PlatformUserController {
     public ResponseEntity<Void> suspend(@Parameter(hidden = true) @CurrentPlatformActor PlatformActor actor,
                                         @PathVariable UUID userId,
                                         @Valid @RequestBody PlatformConfirmedRequest request) {
-        requireTarget(userId, request);
+        requireTarget(userId, request.confirmTarget());
         platformAccounts.suspend(actor, userId, request.reason());
         return ResponseEntity.noContent().build();
     }
@@ -79,8 +79,9 @@ public class PlatformUserController {
         return ResponseEntity.noContent().build();
     }
 
-    private static void requireTarget(UUID userId, PlatformConfirmedRequest request) {
-        if (!userId.equals(request.confirmTarget())) {
+    /** A destructive action names its target twice: in the path and in confirmTarget (a wrong row cannot go through). */
+    static void requireTarget(UUID userId, UUID confirmTarget) {
+        if (!userId.equals(confirmTarget)) {
             throw new IllegalArgumentException("confirmTarget must be the id of the user of the path");
         }
     }

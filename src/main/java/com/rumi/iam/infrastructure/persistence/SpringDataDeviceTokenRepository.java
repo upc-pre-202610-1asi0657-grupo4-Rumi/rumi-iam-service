@@ -11,4 +11,6 @@ public interface SpringDataDeviceTokenRepository extends JpaRepository<DeviceTok
     Optional<DeviceTokenJpaEntity> findByToken(String token);
 
     List<DeviceTokenJpaEntity> findByUserIdOrderByRegisteredAtAscIdAsc(UUID userId);
+
+    void deleteByUserId(UUID userId);
 }

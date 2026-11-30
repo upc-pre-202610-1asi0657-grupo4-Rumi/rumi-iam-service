@@ -139,5 +139,10 @@ class AuditTrailApplicationServiceTest {
         public void save(UserSubscription subscription) {
             map.put(subscription.subscriptionId(), subscription);
         }
+
+        @Override
+        public List<UserSubscription> findByUserId(UUID userId) {
+            return map.values().stream().filter(subscription -> subscription.userId().equals(userId)).toList();
+        }
     }
 }
