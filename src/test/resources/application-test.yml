@@ -16,6 +16,10 @@ spring:
 rumi:
   token-version:
     store: memory
+  audit:
+    cleanup:
+      # The tests call the cleanup themselves.
+      enabled: false
   outbox:
     relay:
       # The tests call the relay and the cleanup themselves.

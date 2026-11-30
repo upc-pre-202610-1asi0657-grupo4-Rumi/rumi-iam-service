@@ -55,6 +55,12 @@ rumi:
   messaging:
     # true: the outbox relay publishes to RabbitMQ; false: it only logs the events (dev profile).
     enabled: ${MESSAGING_ENABLED:true}
+  audit:
+    # Audit entries older than this are deleted every day (T10b). The history of an anonymized user stays: it only
+    # ever holds its UUID.
+    retention: ${AUDIT_RETENTION:P365D}
+    cleanup:
+      cron: ${AUDIT_CLEANUP_CRON:0 30 3 * * *}
   outbox:
     relay:
       enabled: ${OUTBOX_RELAY_ENABLED:true}

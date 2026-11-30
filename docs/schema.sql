@@ -83,6 +83,24 @@ CREATE TABLE audit_entries (
     details             jsonb        NOT NULL
 );
 CREATE INDEX audit_entries_subject_user_idx ON audit_entries (subject_user_id, occurred_at);
+-- T10b: the view of the actions of the platform (by actor, by period) and the daily retention.
+CREATE INDEX audit_entries_actor_idx ON audit_entries (actor_id, occurred_at);
+CREATE INDEX audit_entries_occurred_at_idx ON audit_entries (occurred_at);
+
+-- Local copy of the subscriptions of Billing (T10b), fed by SubscriptionChanged, for the platform list of users
+-- (subscribed or not, sort by subscription). One row per subscription: an administrator may own one per building.
+-- "Active" is computed at read time (status ACTIVE and expires_at in the future). updated_at is when the event occurred.
+CREATE TABLE user_subscriptions (
+    subscription_id uuid        PRIMARY KEY,
+    user_id         uuid        NOT NULL,
+    building_id     uuid        NOT NULL,
+    plan_code       varchar(20) NOT NULL,
+    status          varchar(20) NOT NULL,
+    starts_at       timestamp,
+    expires_at      timestamp,
+    updated_at      timestamp   NOT NULL
+);
+CREATE INDEX user_subscriptions_user_idx ON user_subscriptions (user_id);
 
 -- Integration events already applied, by eventId: a redelivered event is discarded (at-least-once delivery).
 CREATE TABLE processed_events (
