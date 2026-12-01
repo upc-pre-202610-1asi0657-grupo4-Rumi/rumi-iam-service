@@ -79,7 +79,8 @@ class SesEmailSenderTest {
         assertThat(mime.getSubject()).isEqualTo("Simulacro del 5 de diciembre");
         assertThat(mime.getFrom()[0].toString()).isEqualTo("Rumi <no-reply@rumi.pe>");
         String raw = sent.content().raw().data().asUtf8String();
-        assertThat(raw).contains("application/pdf").contains("Plan de simulacro.pdf");
+        assertThat(raw).contains("application/pdf").contains("Plan de simulacro.pdf")
+                .contains("Content-Transfer-Encoding: base64");
     }
 
     @Test

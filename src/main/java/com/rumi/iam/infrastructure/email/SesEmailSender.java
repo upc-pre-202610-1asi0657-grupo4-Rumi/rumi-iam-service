@@ -1,6 +1,5 @@
 package com.rumi.iam.infrastructure.email;
 
-import com.rumi.iam.domain.service.EmailAttachment;
 import com.rumi.iam.domain.service.EmailMessage;
 import com.rumi.iam.domain.service.EmailSendException;
 import com.rumi.iam.domain.service.EmailSendException.Outcome;
@@ -8,7 +7,6 @@ import com.rumi.iam.domain.service.EmailSender;
 import jakarta.mail.MessagingException;
 import jakarta.mail.Session;
 import jakarta.mail.internet.MimeMessage;
-import org.springframework.core.io.ByteArrayResource;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import software.amazon.awssdk.core.SdkBytes;
 import software.amazon.awssdk.core.exception.ApiCallAttemptTimeoutException;
@@ -113,10 +111,7 @@ public class SesEmailSender implements EmailSender {
             helper.setTo(message.to());
             helper.setSubject(message.subject());
             helper.setText(message.textBody(), message.htmlBody());
-            for (EmailAttachment attachment : message.attachments()) {
-                helper.addAttachment(attachment.filename(), new ByteArrayResource(attachment.content()),
-                        attachment.contentType());
-            }
+            MimeAttachments.addTo(helper, message.attachments());
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
             mime.writeTo(bytes);
             return EmailContent.builder()

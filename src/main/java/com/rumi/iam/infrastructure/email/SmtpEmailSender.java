@@ -1,6 +1,5 @@
 package com.rumi.iam.infrastructure.email;
 
-import com.rumi.iam.domain.service.EmailAttachment;
 import com.rumi.iam.domain.service.EmailMessage;
 import com.rumi.iam.domain.service.EmailSendException;
 import com.rumi.iam.domain.service.EmailSendException.Outcome;
@@ -10,7 +9,6 @@ import jakarta.mail.internet.MimeMessage;
 import org.eclipse.angus.mail.smtp.SMTPAddressFailedException;
 import org.eclipse.angus.mail.smtp.SMTPSendFailedException;
 import org.eclipse.angus.mail.util.MailConnectException;
-import org.springframework.core.io.ByteArrayResource;
 import org.springframework.mail.MailAuthenticationException;
 import org.springframework.mail.MailException;
 import org.springframework.mail.MailSendException;
@@ -52,10 +50,7 @@ public class SmtpEmailSender implements EmailSender {
             helper.setTo(message.to());
             helper.setSubject(message.subject());
             helper.setText(message.textBody(), message.htmlBody());
-            for (EmailAttachment attachment : message.attachments()) {
-                helper.addAttachment(attachment.filename(), new ByteArrayResource(attachment.content()),
-                        attachment.contentType());
-            }
+            MimeAttachments.addTo(helper, message.attachments());
         } catch (MessagingException invalid) {
             throw new EmailSendException(Outcome.PERMANENT, "The message could not be built", invalid);
         }

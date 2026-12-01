@@ -66,6 +66,7 @@ class SmtpEmailSenderTest {
         assertThat(attachment).isNotNull();
         assertThat(attachment.getFileName()).isEqualTo("Plan de simulacro.pdf");
         assertThat(attachment.getContentType()).startsWith("application/pdf");
+        assertThat(attachment.getHeader("Content-Transfer-Encoding")).containsExactly("base64");
         assertThat(attachment.getInputStream().readAllBytes()).isEqualTo(pdf);
     }
 
