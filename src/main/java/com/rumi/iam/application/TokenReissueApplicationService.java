@@ -10,7 +10,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Instant;
-import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 
 /**
@@ -51,7 +50,7 @@ public class TokenReissueApplicationService {
         }
         Instant authTime = claims.authTime();
         // auth_time is whole seconds in the token, so the comparison is too.
-        Instant now = clock.instant().truncatedTo(ChronoUnit.SECONDS);
+        Instant now = Timestamps.now(clock);
         if (authTime == null || authTime.plus(policy.maxSessionAge()).isBefore(now)) {
             throw new SessionExpiredException(policy.maxSessionAge());
         }
