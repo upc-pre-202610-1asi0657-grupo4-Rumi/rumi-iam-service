@@ -16,7 +16,7 @@ import java.util.UUID;
  */
 public class GatewayRumiClaimsValidator implements OAuth2TokenValidator<Jwt> {
 
-    private static final Set<String> GATEWAY_ROLES = Set.of("ADMINISTRATOR", "RESIDENT");
+    private static final Set<String> GATEWAY_ROLES = Set.of("ADMINISTRATOR", "RESIDENT", "PLATFORM_ADMIN", "PLATFORM_SUPPORT");
 
     @Override
     public OAuth2TokenValidatorResult validate(Jwt jwt) {

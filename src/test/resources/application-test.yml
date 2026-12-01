@@ -1,13 +1,29 @@
+# Test profile. The datasource is the PostgreSQL container of PostgresTestContainer (@ServiceConnection);
+# the schema comes from docs/schema.sql and Hibernate only validates it (ddl-auto=validate, from application.yml).
 spring:
   datasource:
-    url: jdbc:h2:mem:iamdb-test;DB_CLOSE_DELAY=-1
-    username: sa
-    password:
-  jpa:
-    hibernate:
-      ddl-auto: create-drop
+    hikari:
+      # Every Spring context the tests cache keeps its own pool on the one PostgreSQL container; with the default 10
+      # connections each, a dozen contexts exceed max_connections (100) and a late context fails with "too many
+      # clients already". The tests need few connections at a time.
+      maximum-pool-size: 4
+  rabbitmq:
+    listener:
+      simple:
+        # Hermetic tests: no broker unless a test starts its own RabbitMQ container and turns the listener on.
+        auto-startup: false
 
 rumi:
+  token-version:
+    store: memory
+  audit:
+    cleanup:
+      # The tests call the cleanup themselves.
+      enabled: false
+  outbox:
+    relay:
+      # The tests call the relay and the cleanup themselves.
+      enabled: false
   security:
     jwt:
       # Test-only key. Fake on purpose: never use it outside the tests.

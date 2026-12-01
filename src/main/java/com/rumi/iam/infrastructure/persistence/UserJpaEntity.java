@@ -1,6 +1,8 @@
 package com.rumi.iam.infrastructure.persistence;
 
+import com.rumi.iam.domain.model.AccountState;
 import com.rumi.iam.domain.model.Role;
+import com.rumi.iam.domain.model.UserStatus;
 import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
 import jakarta.persistence.ElementCollection;
@@ -12,6 +14,8 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.Table;
 
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import java.time.Instant;
 import java.util.HashSet;
 import java.util.Set;
@@ -45,11 +49,29 @@ public class UserJpaEntity {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private UserStatus status;
+
+    @Column(name = "token_version", nullable = false)
+    private int tokenVersion;
+
+    @Column(name = "last_login_at")
+    private Instant lastLoginAt;
+
+    @Column(name = "access_expires_at")
+    private Instant accessExpiresAt;
+
+    @JdbcTypeCode(SqlTypes.SMALLINT)
+    @Column(name = "platform_admin_slot")
+    private Integer platformAdminSlot;
+
     protected UserJpaEntity() {
     }
 
+    @SuppressWarnings("java:S107")
     public UserJpaEntity(UUID id, String email, String fullName, String passwordHash, Role role,
-                         Set<UUID> buildingIds, Instant createdAt) {
+                         Set<UUID> buildingIds, Instant createdAt, AccountState account) {
         this.id = id;
         this.email = email;
         this.fullName = fullName;
@@ -57,6 +79,15 @@ public class UserJpaEntity {
         this.role = role;
         this.buildingIds = new HashSet<>(buildingIds);
         this.createdAt = createdAt;
+        this.status = account.status();
+        this.tokenVersion = account.tokenVersion();
+        this.lastLoginAt = account.lastLoginAt();
+        this.accessExpiresAt = account.accessExpiresAt();
+        this.platformAdminSlot = account.platformAdminSlot();
+    }
+
+    public AccountState getAccount() {
+        return new AccountState(status, tokenVersion, lastLoginAt, accessExpiresAt, platformAdminSlot);
     }
 
     public UUID getId() {

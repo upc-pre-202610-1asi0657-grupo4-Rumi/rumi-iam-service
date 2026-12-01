@@ -2,7 +2,7 @@
     "openapi": "3.1.0",
     "info": {
         "title": "Rumi Iam Service API",
-        "description": "REST API of the Identity & Access Management bounded context: administrator sign-up (US01) and sign-in (US02), which issues the JWT the API gateway validates.",
+        "description": "REST API of the Identity & Access Management bounded context: administrator sign-up (US01) and sign-in (US02), which issues the JWT the API gateway validates, password recovery with single-use links (US03) and the device tokens used for earthquake push notifications (US14).",
         "version": "0.1.0"
     },
     "servers": [
@@ -13,15 +13,1168 @@
     ],
     "tags": [
         {
-            "name": "Authentication",
-            "description": "Administrator sign-up (US01) and sign-in (US02)"
+            "name": "Platform: communications",
+            "description": "Emails of the staff of Rumi to users (T10e)"
+        },
+        {
+            "name": "Alert phone",
+            "description": "Mobile number for the SMS of emergency alerts, with consent (Ley 29733)"
         },
         {
             "name": "Health",
             "description": "Liveness of the service skeleton"
+        },
+        {
+            "name": "Authentication",
+            "description": "Administrator sign-up (US01), sign-in (US02) and password recovery (US03)"
+        },
+        {
+            "name": "Current user",
+            "description": "Operations of the signed-in user"
+        },
+        {
+            "name": "Platform: audit",
+            "description": "Audit log of the platform (T10)"
+        },
+        {
+            "name": "Device tokens",
+            "description": "Firebase tokens of the devices that receive earthquake alerts (US14)"
+        },
+        {
+            "name": "Platform: users",
+            "description": "Account actions of the staff of Rumi (T10)"
+        },
+        {
+            "name": "Platform: support accounts",
+            "description": "Support accounts of the staff of Rumi (T10)"
         }
     ],
     "paths": {
+        "/api/v1/users/me/alert-phone": {
+            "get": {
+                "tags": [
+                    "Alert phone"
+                ],
+                "summary": "The alert phone of the user, masked",
+                "operationId": "find",
+                "parameters": [
+                    {
+                        "name": "X-User-Id",
+                        "in": "header",
+                        "description": "Id of the signed-in user, set by the API gateway from the token; clients do not send it",
+                        "required": true,
+                        "example": "7d3c5b1e-2f4a-4c8e-9b6d-1a2b3c4d5e6f"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The masked number and its consent",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/AlertPhoneResponse"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "The user has not given an alert phone",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "The request did not come through the gateway with a valid token",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            "put": {
+                "tags": [
+                    "Alert phone"
+                ],
+                "summary": "Give or change the alert phone, with consent",
+                "description": "Stores the Peruvian mobile number where the user accepts to get the SMS of the emergency (CRITICAL) alerts of its buildings. smsConsent must be true and consentVersion the version of the consent text the frontend showed (today 'sms-emergencia-v1'). The number is used only for those SMS and is deleted when the consent is withdrawn.",
+                "operationId": "consent",
+                "parameters": [
+                    {
+                        "name": "X-User-Id",
+                        "in": "header",
+                        "description": "Id of the signed-in user, set by the API gateway from the token; clients do not send it",
+                        "required": true,
+                        "example": "7d3c5b1e-2f4a-4c8e-9b6d-1a2b3c4d5e6f"
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/AlertPhoneRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "description": "The number and the consent were stored",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/AlertPhoneResponse"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid number, no consent, or an old consent text",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                },
+                                "examples": {
+                                    "Without consent": {
+                                        "description": "Without consent",
+                                        "value": {
+                                            "type": "about:blank",
+                                            "title": "Bad Request",
+                                            "status": 400,
+                                            "detail": "Invalid request content.",
+                                            "instance": "/api/v1/users/me/alert-phone",
+                                            "errors": {
+                                                "smsConsent": "must be true: the SMS need the explicit consent of the user"
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "The request did not come through the gateway with a valid token",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "tags": [
+                    "Alert phone"
+                ],
+                "summary": "Withdraw the consent",
+                "description": "Deletes the number; no more SMS are sent to it. Withdrawing when there is no number also answers 204.",
+                "operationId": "withdraw",
+                "parameters": [
+                    {
+                        "name": "X-User-Id",
+                        "in": "header",
+                        "description": "Id of the signed-in user, set by the API gateway from the token; clients do not send it",
+                        "required": true,
+                        "example": "7d3c5b1e-2f4a-4c8e-9b6d-1a2b3c4d5e6f"
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "The consent was withdrawn and the number deleted"
+                    },
+                    "401": {
+                        "description": "The request did not come through the gateway with a valid token",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/users/me/token": {
+            "post": {
+                "tags": [
+                    "Current user"
+                ],
+                "summary": "Reissue the token of the signed-in user",
+                "description": "Returns a new token with the buildings IAM knows now. Call it after registering a building: IAM links the building asynchronously, so retry a few times (for example every 500 ms, up to 5 s) until buildingIds contains the new building. The new token keeps the auth_time of the password sign-in; 12 hours after it the answer is 401 and the user must sign in again. Send the current token as 'Authorization: Bearer <token>' through the gateway.",
+                "operationId": "reissueToken",
+                "responses": {
+                    "200": {
+                        "description": "A new token for the same user",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/AuthenticationResponse"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "No signed-in user, the token is not valid or belongs to another user, or the session started more than 12 hours ago",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                },
+                                "examples": {
+                                    "Invalid token": {
+                                        "description": "Invalid token",
+                                        "value": {
+                                            "type": "about:blank",
+                                            "title": "Unauthorized",
+                                            "status": 401,
+                                            "detail": "The access token is not valid",
+                                            "instance": "/api/v1/users/me/token"
+                                        }
+                                    },
+                                    "Session too old": {
+                                        "description": "Session too old",
+                                        "value": {
+                                            "type": "about:blank",
+                                            "title": "Unauthorized",
+                                            "status": 401,
+                                            "detail": "The session started more than 12 hours ago; sign in again",
+                                            "instance": "/api/v1/users/me/token"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/platform/users": {
+            "get": {
+                "tags": [
+                    "Platform: users"
+                ],
+                "summary": "List users",
+                "description": "Filter by text (name or email), role, status and subscription; order by createdAt, lastLoginAt or subscription. totalsByRole counts every role for the tabs.",
+                "operationId": "list",
+                "parameters": [
+                    {
+                        "name": "q",
+                        "in": "query",
+                        "description": "Part of the name or the email",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "role",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                "ADMINISTRATOR",
+                                "RESIDENT",
+                                "PLATFORM_ADMIN",
+                                "PLATFORM_SUPPORT"
+                            ]
+                        }
+                    },
+                    {
+                        "name": "status",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                "PENDING_ACTIVATION",
+                                "ACTIVE",
+                                "SUSPENDED",
+                                "EXPIRED",
+                                "DELETED"
+                            ]
+                        }
+                    },
+                    {
+                        "name": "subscribed",
+                        "in": "query",
+                        "description": "true: with an active subscription; false: without one",
+                        "required": false,
+                        "schema": {
+                            "type": "boolean"
+                        }
+                    },
+                    {
+                        "name": "sort",
+                        "in": "query",
+                        "description": "createdAt (default), lastLoginAt or subscription",
+                        "required": false,
+                        "schema": {
+                            "type": "string",
+                            "default": "createdAt"
+                        }
+                    },
+                    {
+                        "name": "dir",
+                        "in": "query",
+                        "description": "asc or desc (default)",
+                        "required": false,
+                        "schema": {
+                            "type": "string",
+                            "default": "desc"
+                        }
+                    },
+                    {
+                        "name": "page",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "integer",
+                            "format": "int32",
+                            "default": 0
+                        }
+                    },
+                    {
+                        "name": "size",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "integer",
+                            "format": "int32",
+                            "default": 20
+                        }
+                    }
+                ],
+                "responses": {
+                    "400": {
+                        "description": "Invalid data, no reason or no confirmation of the target",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "No valid X-User-Id: the request did not come through the gateway",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/PlatformUserPageResponse"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Not a platform role, or not a PLATFORM_ADMIN for its actions",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/PlatformUserPageResponse"
+                                }
+                            }
+                        }
+                    },
+                    "200": {
+                        "description": "A page of users",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/PlatformUserPageResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            "post": {
+                "tags": [
+                    "Platform: users"
+                ],
+                "summary": "Create a user (PLATFORM_ADMIN)",
+                "description": "An ADMINISTRATOR or RESIDENT pending activation: the user gets a link (72 hours) to choose its password.",
+                "operationId": "create",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CreatePlatformUserRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "201": {
+                        "description": "Created; audited",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/CreatedAccountResponse"
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "The email is already registered",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/CreatedAccountResponse"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid data, no reason or no confirmation of the target",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "No valid X-User-Id: the request did not come through the gateway",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/CreatedAccountResponse"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Not a platform role, or not a PLATFORM_ADMIN for its actions",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/CreatedAccountResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/platform/users/{userId}/suspension": {
+            "post": {
+                "tags": [
+                    "Platform: users"
+                ],
+                "summary": "Suspend a user",
+                "description": "The user cannot sign in and its tokens stop working, until it is reactivated. Needs confirm=true and confirmTarget equal to the user id.",
+                "operationId": "suspend",
+                "parameters": [
+                    {
+                        "name": "userId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PlatformConfirmedRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "204": {
+                        "description": "Done; the action was audited"
+                    },
+                    "400": {
+                        "description": "No reason, or no confirmation of the target",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "No valid X-User-Id: the request did not come through the gateway"
+                    },
+                    "403": {
+                        "description": "Not a PLATFORM_ADMIN"
+                    },
+                    "404": {
+                        "description": "No user has that id"
+                    },
+                    "409": {
+                        "description": "Not possible in the current state, or on one's own account"
+                    }
+                }
+            },
+            "delete": {
+                "tags": [
+                    "Platform: users"
+                ],
+                "summary": "Reactivate a suspended user",
+                "operationId": "reactivate",
+                "parameters": [
+                    {
+                        "name": "userId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PlatformReasonRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "204": {
+                        "description": "Done; the action was audited"
+                    },
+                    "400": {
+                        "description": "No reason, or no confirmation of the target",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "No valid X-User-Id: the request did not come through the gateway"
+                    },
+                    "403": {
+                        "description": "Not a PLATFORM_ADMIN"
+                    },
+                    "404": {
+                        "description": "No user has that id"
+                    },
+                    "409": {
+                        "description": "Not possible in the current state, or on one's own account"
+                    }
+                }
+            }
+        },
+        "/api/v1/platform/users/{userId}/session-revocation": {
+            "post": {
+                "tags": [
+                    "Platform: users"
+                ],
+                "summary": "Revoke the sessions of a user",
+                "description": "Raises the token version of the user: every token already issued stops working at the gateway and the user signs in again.",
+                "operationId": "revokeSessions",
+                "parameters": [
+                    {
+                        "name": "userId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PlatformReasonRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "204": {
+                        "description": "Done; the action was audited"
+                    },
+                    "400": {
+                        "description": "No reason, or no confirmation of the target",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "No valid X-User-Id: the request did not come through the gateway"
+                    },
+                    "403": {
+                        "description": "Not a PLATFORM_ADMIN"
+                    },
+                    "404": {
+                        "description": "No user has that id"
+                    },
+                    "409": {
+                        "description": "Not possible in the current state, or on one's own account"
+                    }
+                }
+            }
+        },
+        "/api/v1/platform/users/{userId}/password-reset": {
+            "post": {
+                "tags": [
+                    "Platform: users"
+                ],
+                "summary": "Send a reset link",
+                "description": "The link of US03; the staff never sees or sets passwords.",
+                "operationId": "sendPasswordReset",
+                "parameters": [
+                    {
+                        "name": "userId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PlatformReasonRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "202": {
+                        "description": "The email goes out; audited"
+                    },
+                    "409": {
+                        "description": "The account is not active, or too many links in the last hour"
+                    },
+                    "400": {
+                        "description": "Invalid data, no reason or no confirmation of the target",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "No valid X-User-Id: the request did not come through the gateway"
+                    },
+                    "403": {
+                        "description": "Not a platform role, or not a PLATFORM_ADMIN for its actions"
+                    }
+                }
+            }
+        },
+        "/api/v1/platform/users/{userId}/anonymization": {
+            "post": {
+                "tags": [
+                    "Platform: users"
+                ],
+                "summary": "Anonymize a user (PLATFORM_ADMIN)",
+                "description": "Deletes its personal data (Ley 29733) and keeps its UUID as the anonymous id, which is all the audit log, payments and alerts hold. Not possible while it administers a building.",
+                "operationId": "anonymize",
+                "parameters": [
+                    {
+                        "name": "userId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PlatformConfirmedRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "204": {
+                        "description": "Done; audited"
+                    },
+                    "409": {
+                        "description": "It administers a building, is already deleted or is staff"
+                    },
+                    "400": {
+                        "description": "Invalid data, no reason or no confirmation of the target",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "No valid X-User-Id: the request did not come through the gateway"
+                    },
+                    "403": {
+                        "description": "Not a platform role, or not a PLATFORM_ADMIN for its actions"
+                    }
+                }
+            }
+        },
+        "/api/v1/platform/users/{userId}/activation": {
+            "post": {
+                "tags": [
+                    "Platform: users"
+                ],
+                "summary": "Resend the activation link",
+                "description": "Only for an account pending activation.",
+                "operationId": "resendActivation",
+                "parameters": [
+                    {
+                        "name": "userId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PlatformReasonRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "202": {
+                        "description": "The email goes out; audited"
+                    },
+                    "409": {
+                        "description": "The account is not pending activation, or too many links"
+                    },
+                    "400": {
+                        "description": "Invalid data, no reason or no confirmation of the target",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "No valid X-User-Id: the request did not come through the gateway"
+                    },
+                    "403": {
+                        "description": "Not a platform role, or not a PLATFORM_ADMIN for its actions"
+                    }
+                }
+            }
+        },
+        "/api/v1/platform/support-accounts": {
+            "get": {
+                "tags": [
+                    "Platform: support accounts"
+                ],
+                "summary": "List the support accounts",
+                "description": "With their status and access date, the latest access date first.",
+                "operationId": "list_1",
+                "responses": {
+                    "401": {
+                        "description": "No valid X-User-Id: the request did not come through the gateway",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "type": "array",
+                                    "items": {
+                                        "$ref": "#/components/schemas/SupportAccountResponse"
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Not a PLATFORM_ADMIN",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "type": "array",
+                                    "items": {
+                                        "$ref": "#/components/schemas/SupportAccountResponse"
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "200": {
+                        "description": "The support accounts",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "type": "array",
+                                    "items": {
+                                        "$ref": "#/components/schemas/SupportAccountResponse"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            "post": {
+                "tags": [
+                    "Platform: support accounts"
+                ],
+                "summary": "Create a support account",
+                "description": "Pending activation until its owner chooses a password with the link; usable until accessExpiresAt (at most 90 days).",
+                "operationId": "create_1",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CreateSupportAccountRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "201": {
+                        "description": "Created; audited",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/CreatedAccountResponse"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid data, no reason, or an access date not within 90 days",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "The email is already registered",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/CreatedAccountResponse"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "No valid X-User-Id: the request did not come through the gateway",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/CreatedAccountResponse"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Not a PLATFORM_ADMIN",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/CreatedAccountResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/platform/communications/email": {
+            "post": {
+                "tags": [
+                    "Platform: communications"
+                ],
+                "summary": "Send an email to a user or to a role",
+                "description": "multipart/form-data with subject, body (plain text), reason (10 to 500 characters), exactly one of userId (an active user) or role (ADMINISTRATOR or RESIDENT: every active user of that role, at most 200) and an optional attachment: one PDF of up to 5 MB. Only a PLATFORM_ADMIN sends. One audit entry per recipient keeps the id of the send, the number of recipients and the size of the PDF, never the subject, the body or the file. The emails leave through the configured provider (Mailpit in local, Amazon SES in the cloud).",
+                "operationId": "sendEmail",
+                "parameters": [
+                    {
+                        "name": "userId",
+                        "in": "query",
+                        "description": "The user that receives the email",
+                        "required": false,
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    },
+                    {
+                        "name": "role",
+                        "in": "query",
+                        "description": "Every active user of this role receives the email",
+                        "required": false,
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                "ADMINISTRATOR",
+                                "RESIDENT",
+                                "PLATFORM_ADMIN",
+                                "PLATFORM_SUPPORT"
+                            ]
+                        }
+                    },
+                    {
+                        "name": "subject",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "body",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "reason",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "multipart/form-data": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "attachment": {
+                                        "type": "string",
+                                        "format": "binary",
+                                        "description": "One PDF of up to 5 MB"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "202": {
+                        "description": "Accepted and audited; the emails are on their way",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/PlatformEmailResponse"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "A field is missing or too long, the reason is too short, both or none of userId and role, or the attachment is not a PDF or has more than 5 MB",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "No valid X-User-Id: the request did not come through the gateway",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/PlatformEmailResponse"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Not a PLATFORM_ADMIN",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/PlatformEmailResponse"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "No user has that id",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/PlatformEmailResponse"
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "The user is not active, or no active user has the role",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/PlatformEmailResponse"
+                                }
+                            }
+                        }
+                    },
+                    "413": {
+                        "description": "The request is larger than 6 MB",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/PlatformEmailResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/device-tokens": {
+            "post": {
+                "tags": [
+                    "Device tokens"
+                ],
+                "summary": "Register the device of the signed-in user",
+                "description": "US14. Stores the Firebase token of the device so that Notification can push earthquake alerts to it. Registering a known token again refreshes it; a token registered by another user moves to the signed-in user. Call it through the API gateway with 'Authorization: Bearer <token>'; the gateway sets X-User-Id.",
+                "operationId": "register",
+                "parameters": [
+                    {
+                        "name": "X-User-Id",
+                        "in": "header",
+                        "description": "Id of the signed-in user, set by the API gateway from the token; clients do not send it",
+                        "required": true,
+                        "example": "7d3c5b1e-2f4a-4c8e-9b6d-1a2b3c4d5e6f"
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/DeviceTokenRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "201": {
+                        "description": "The device was registered",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/DeviceTokenResponse"
+                                }
+                            }
+                        }
+                    },
+                    "200": {
+                        "description": "The device was already registered; it was refreshed",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/DeviceTokenResponse"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid data; field errors are listed in 'errors'",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                },
+                                "examples": {
+                                    "Unknown platform": {
+                                        "description": "Unknown platform",
+                                        "value": {
+                                            "type": "about:blank",
+                                            "title": "Bad Request",
+                                            "status": 400,
+                                            "detail": "Invalid request content.",
+                                            "instance": "/api/v1/device-tokens",
+                                            "errors": {
+                                                "platform": "must be one of ANDROID, IOS, WEB"
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "The request did not come through the gateway with a valid token",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                },
+                                "examples": {
+                                    "Missing X-User-Id": {
+                                        "description": "Missing X-User-Id",
+                                        "value": {
+                                            "type": "about:blank",
+                                            "title": "Unauthorized",
+                                            "status": 401,
+                                            "detail": "The request has no valid X-User-Id header. Call this endpoint through the API gateway with a valid token.",
+                                            "instance": "/api/v1/device-tokens"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/authentication/sign-up": {
             "post": {
                 "tags": [
@@ -80,7 +1233,7 @@
                     "Authentication"
                 ],
                 "summary": "Sign in",
-                "description": "US02. Returns an HS256 JWT with the claims sub, role, buildingIds and exp, which the API gateway validates on every request.",
+                "description": "US02. Returns an HS256 JWT with the claims sub, role, buildingIds, auth_time, tv (token version) and exp, which the API gateway validates on every request. The role is ADMINISTRATOR or RESIDENT for the users of a building, PLATFORM_ADMIN or PLATFORM_SUPPORT for the staff of Rumi (whose buildingIds is always empty). Only an ACTIVE account signs in: after the right password, a suspended, expired or not activated account gets 403 with the reason in detail.",
                 "operationId": "signIn",
                 "requestBody": {
                     "content": {
@@ -122,6 +1275,690 @@
                                 }
                             }
                         }
+                    },
+                    "403": {
+                        "description": "The password is right but the account cannot sign in: suspended by the staff of Rumi, a support account past its access date, or an account created by the staff that was not activated yet. Only given after the right password, so it never tells whether an email exists",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                },
+                                "examples": {
+                                    "Suspended": {
+                                        "description": "Suspended",
+                                        "value": {
+                                            "type": "about:blank",
+                                            "title": "Forbidden",
+                                            "status": 403,
+                                            "detail": "This account is suspended. Contact the support of Rumi.",
+                                            "instance": "/api/v1/authentication/sign-in"
+                                        }
+                                    },
+                                    "Support access ended": {
+                                        "description": "Support access ended",
+                                        "value": {
+                                            "type": "about:blank",
+                                            "title": "Forbidden",
+                                            "status": 403,
+                                            "detail": "The access of this account has ended.",
+                                            "instance": "/api/v1/authentication/sign-in"
+                                        }
+                                    },
+                                    "Not activated": {
+                                        "description": "Not activated",
+                                        "value": {
+                                            "type": "about:blank",
+                                            "title": "Forbidden",
+                                            "status": 403,
+                                            "detail": "This account is not activated yet: use the link of the invitation email.",
+                                            "instance": "/api/v1/authentication/sign-in"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/authentication/resident-sign-up": {
+            "post": {
+                "tags": [
+                    "Authentication"
+                ],
+                "summary": "Register a resident",
+                "description": "Creates a user with the RESIDENT role and no buildings: the resident reaches no building until it accepts an invitation of the building's administrator (POST /api/v1/invitations/accept), and then gets the building in its token with POST /api/v1/users/me/token. Same rules as the administrator sign-up. Sign in afterwards to get a token.",
+                "operationId": "residentSignUp",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/SignUpRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "201": {
+                        "description": "The resident was registered",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/UserResponse"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid data; field errors are listed in 'errors'",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "The email is already registered",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/authentication/reset-password": {
+            "post": {
+                "tags": [
+                    "Authentication"
+                ],
+                "summary": "Reset the password with a link",
+                "description": "US03. Sets a new password with the token of a reset link. The link works once and for 30 minutes; afterwards every other unused link of the user stops working too. Tokens issued before the reset stay valid until they expire (15 minutes).",
+                "operationId": "resetPassword",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ResetPasswordRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "204": {
+                        "description": "The password was changed. Empty body"
+                    },
+                    "400": {
+                        "description": "Invalid data (field errors in 'errors'), or an unknown, expired or already used link",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                },
+                                "examples": {
+                                    "Invalid or expired link": {
+                                        "description": "Invalid or expired link",
+                                        "value": {
+                                            "type": "about:blank",
+                                            "title": "Bad Request",
+                                            "status": 400,
+                                            "detail": "Invalid or expired token.",
+                                            "instance": "/api/v1/authentication/reset-password"
+                                        }
+                                    },
+                                    "Weak password": {
+                                        "description": "Weak password",
+                                        "value": {
+                                            "type": "about:blank",
+                                            "title": "Bad Request",
+                                            "status": 400,
+                                            "detail": "Invalid request content.",
+                                            "instance": "/api/v1/authentication/reset-password",
+                                            "errors": {
+                                                "newPassword": "Password must have at least 8 characters and at most 72 bytes"
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/authentication/forgot-password": {
+            "post": {
+                "tags": [
+                    "Authentication"
+                ],
+                "summary": "Request a password reset link",
+                "description": "US03. If the email belongs to a user, a single-use link valid for 30 minutes is emailed (<PASSWORD_RESET_BASE_URL>#token=<token>) and earlier unused links stop working. A user gets at most 3 links per hour. The answer is always 202 and takes the same time, so it does not reveal whether the email is registered or whether a link was sent.",
+                "operationId": "forgotPassword",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ForgotPasswordRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "202": {
+                        "description": "Accepted; a link is sent if the email is registered. Empty body"
+                    },
+                    "400": {
+                        "description": "Missing or malformed email",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                },
+                                "examples": {
+                                    "Malformed email": {
+                                        "description": "Malformed email",
+                                        "value": {
+                                            "type": "about:blank",
+                                            "title": "Bad Request",
+                                            "status": 400,
+                                            "detail": "Invalid request content.",
+                                            "instance": "/api/v1/authentication/forgot-password",
+                                            "errors": {
+                                                "email": "must be a well-formed email address"
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/platform/users/{userId}": {
+            "get": {
+                "tags": [
+                    "Platform: users"
+                ],
+                "summary": "Detail of a user",
+                "description": "Its account, buildings, subscriptions and masked alert phone. No password and no data of any building (readings, alerts, photos).",
+                "operationId": "detail",
+                "parameters": [
+                    {
+                        "name": "userId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The user",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/PlatformUserDetailResponse"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "No user has that id",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/PlatformUserDetailResponse"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid data, no reason or no confirmation of the target",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "No valid X-User-Id: the request did not come through the gateway",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/PlatformUserDetailResponse"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Not a platform role, or not a PLATFORM_ADMIN for its actions",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/PlatformUserDetailResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            "patch": {
+                "tags": [
+                    "Platform: users"
+                ],
+                "summary": "Correct the name or remove the alert phone",
+                "description": "Both platform roles. A new phone is never set here: it needs the consent of the user.",
+                "operationId": "update",
+                "parameters": [
+                    {
+                        "name": "userId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/UpdatePlatformUserRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "204": {
+                        "description": "Done; audited"
+                    },
+                    "409": {
+                        "description": "Nothing changes, no alert phone, a deleted user or a staff account"
+                    },
+                    "400": {
+                        "description": "Invalid data, no reason or no confirmation of the target",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "No valid X-User-Id: the request did not come through the gateway"
+                    },
+                    "403": {
+                        "description": "Not a platform role, or not a PLATFORM_ADMIN for its actions"
+                    }
+                }
+            }
+        },
+        "/api/v1/platform/users/{userId}/role": {
+            "patch": {
+                "tags": [
+                    "Platform: users"
+                ],
+                "summary": "Change the role (PLATFORM_ADMIN)",
+                "description": "ADMINISTRATOR to RESIDENT or back, for a user without buildings. Its tokens stop working.",
+                "operationId": "changeRole",
+                "parameters": [
+                    {
+                        "name": "userId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ChangeRoleRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "204": {
+                        "description": "Done; audited"
+                    },
+                    "409": {
+                        "description": "The user belongs to a building, has that role or is deleted"
+                    },
+                    "400": {
+                        "description": "Invalid data, no reason or no confirmation of the target",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "No valid X-User-Id: the request did not come through the gateway"
+                    },
+                    "403": {
+                        "description": "Not a platform role, or not a PLATFORM_ADMIN for its actions"
+                    }
+                }
+            }
+        },
+        "/api/v1/platform/users/summary": {
+            "get": {
+                "tags": [
+                    "Platform: users"
+                ],
+                "summary": "Totals of users",
+                "description": "Users per role and status, and the sign-ups of the last 12 months for the chart of the summary.",
+                "operationId": "summary",
+                "responses": {
+                    "400": {
+                        "description": "Invalid data, no reason or no confirmation of the target",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "No valid X-User-Id: the request did not come through the gateway",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/UserSummaryResponse"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Not a platform role, or not a PLATFORM_ADMIN for its actions",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/UserSummaryResponse"
+                                }
+                            }
+                        }
+                    },
+                    "200": {
+                        "description": "The totals",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/UserSummaryResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/platform/audit": {
+            "get": {
+                "tags": [
+                    "Platform: audit"
+                ],
+                "summary": "Actions of the platform",
+                "description": "Everything the staff of Rumi did (and what the platform did on its own, such as the expiry of a support account): every type PLATFORM_*. Filters are optional.",
+                "operationId": "platformActions",
+                "parameters": [
+                    {
+                        "name": "actorId",
+                        "in": "query",
+                        "description": "Only the actions of this member of the staff",
+                        "required": false,
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    },
+                    {
+                        "name": "subjectUserId",
+                        "in": "query",
+                        "description": "Only the actions on this user",
+                        "required": false,
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    },
+                    {
+                        "name": "types",
+                        "in": "query",
+                        "description": "Only these types, for example PLATFORM_USER_SUSPENDED",
+                        "required": false,
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "uniqueItems": true
+                        }
+                    },
+                    {
+                        "name": "from",
+                        "in": "query",
+                        "description": "From this instant (inclusive)",
+                        "required": false,
+                        "schema": {
+                            "type": "string",
+                            "format": "date-time"
+                        },
+                        "example": "2026-11-01T00:00:00Z"
+                    },
+                    {
+                        "name": "to",
+                        "in": "query",
+                        "description": "Until this instant (exclusive)",
+                        "required": false,
+                        "schema": {
+                            "type": "string",
+                            "format": "date-time"
+                        },
+                        "example": "2026-12-01T00:00:00Z"
+                    },
+                    {
+                        "name": "page",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "integer",
+                            "format": "int32",
+                            "default": 0
+                        }
+                    },
+                    {
+                        "name": "size",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "integer",
+                            "format": "int32",
+                            "default": 20
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "A page of the log, newest first",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/AuditPageResponse"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid page, size (1 to 100), period (from before to) or type",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "No valid X-User-Id: the request did not come through the gateway",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/AuditPageResponse"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Not a platform role",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/AuditPageResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/platform/audit/users/{userId}": {
+            "get": {
+                "tags": [
+                    "Platform: audit"
+                ],
+                "summary": "Timeline of a user",
+                "description": "Everything recorded about the user, by IAM and by the other services: registration, sign-ins, buildings, invitations, subscriptions, payments, alerts and the actions of the staff.",
+                "operationId": "timeline",
+                "parameters": [
+                    {
+                        "name": "userId",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    },
+                    {
+                        "name": "types",
+                        "in": "query",
+                        "description": "Only these types, for example USER_SIGNED_IN",
+                        "required": false,
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "uniqueItems": true
+                        }
+                    },
+                    {
+                        "name": "from",
+                        "in": "query",
+                        "description": "From this instant (inclusive)",
+                        "required": false,
+                        "schema": {
+                            "type": "string",
+                            "format": "date-time"
+                        },
+                        "example": "2026-11-01T00:00:00Z"
+                    },
+                    {
+                        "name": "to",
+                        "in": "query",
+                        "description": "Until this instant (exclusive)",
+                        "required": false,
+                        "schema": {
+                            "type": "string",
+                            "format": "date-time"
+                        },
+                        "example": "2026-12-01T00:00:00Z"
+                    },
+                    {
+                        "name": "page",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "integer",
+                            "format": "int32",
+                            "default": 0
+                        }
+                    },
+                    {
+                        "name": "size",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "integer",
+                            "format": "int32",
+                            "default": 20
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "A page of the log, newest first",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/AuditPageResponse"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid page, size (1 to 100), period (from before to) or type",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "No valid X-User-Id: the request did not come through the gateway",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/AuditPageResponse"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Not a platform role",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/AuditPageResponse"
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -160,6 +1997,359 @@
     },
     "components": {
         "schemas": {
+            "AlertPhoneRequest": {
+                "type": "object",
+                "description": "Mobile number for the SMS of emergency alerts, with the explicit consent of the user",
+                "properties": {
+                    "phone": {
+                        "type": "string",
+                        "description": "Peruvian mobile number in E.164",
+                        "example": "+51987654321",
+                        "minLength": 1,
+                        "pattern": "\\+519[0-9]{8}"
+                    },
+                    "smsConsent": {
+                        "type": "boolean",
+                        "description": "The user accepts to get the SMS of the emergency alerts of its buildings at this number; must be true",
+                        "example": true
+                    },
+                    "consentVersion": {
+                        "type": "string",
+                        "description": "Version of the consent text shown to the user",
+                        "example": "sms-emergencia-v1",
+                        "minLength": 1
+                    }
+                },
+                "required": [
+                    "consentVersion",
+                    "phone",
+                    "smsConsent"
+                ]
+            },
+            "AlertPhoneResponse": {
+                "type": "object",
+                "description": "The alert phone of the user, masked, and its consent",
+                "properties": {
+                    "maskedPhone": {
+                        "type": "string",
+                        "description": "The number with all but the country code and the last three digits hidden",
+                        "example": "+51******321"
+                    },
+                    "consentVersion": {
+                        "type": "string",
+                        "description": "Version of the consent text the user accepted",
+                        "example": "sms-emergencia-v1"
+                    },
+                    "consentedAt": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "When the user consented",
+                        "example": "2026-11-29T15:00:00Z"
+                    }
+                }
+            },
+            "ProblemDetail": {
+                "type": "object",
+                "properties": {
+                    "type": {
+                        "type": "string",
+                        "format": "uri"
+                    },
+                    "title": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "detail": {
+                        "type": "string"
+                    },
+                    "instance": {
+                        "type": "string",
+                        "format": "uri"
+                    },
+                    "properties": {
+                        "type": "object",
+                        "additionalProperties": {}
+                    }
+                }
+            },
+            "AuthenticationResponse": {
+                "type": "object",
+                "description": "The signed-in user and its access token",
+                "properties": {
+                    "userId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Id of the user",
+                        "example": "7d3c5b1e-2f4a-4c8e-9b6d-1a2b3c4d5e6f"
+                    },
+                    "email": {
+                        "type": "string",
+                        "description": "Email of the user, in lowercase",
+                        "example": "ana.torres@rumi.pe"
+                    },
+                    "role": {
+                        "type": "string",
+                        "description": "Role of the user",
+                        "enum": [
+                            "ADMINISTRATOR",
+                            "RESIDENT",
+                            "PLATFORM_ADMIN",
+                            "PLATFORM_SUPPORT"
+                        ],
+                        "example": "ADMINISTRATOR"
+                    },
+                    "token": {
+                        "type": "string",
+                        "description": "HS256 JWT to send as 'Authorization: Bearer <token>' through the API gateway"
+                    },
+                    "tokenType": {
+                        "type": "string",
+                        "description": "Type of the token",
+                        "example": "Bearer"
+                    },
+                    "expiresAt": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "When the token expires",
+                        "example": "2026-10-29T15:15:00Z"
+                    },
+                    "buildingIds": {
+                        "type": "array",
+                        "description": "Buildings of the user, the same list as the buildingIds claim of the token",
+                        "example": [
+                            "7a9b3c1d-2e4f-4b6a-8c0d-1e2f3a4b5c6d"
+                        ],
+                        "items": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    }
+                }
+            },
+            "CreatePlatformUserRequest": {
+                "type": "object",
+                "properties": {
+                    "email": {
+                        "type": "string",
+                        "example": "carla.rojas@rumi.pe",
+                        "maxLength": 254,
+                        "minLength": 0
+                    },
+                    "fullName": {
+                        "type": "string",
+                        "example": "Carla Rojas",
+                        "maxLength": 100,
+                        "minLength": 0
+                    },
+                    "role": {
+                        "type": "string",
+                        "description": "ADMINISTRATOR or RESIDENT",
+                        "enum": [
+                            "ADMINISTRATOR",
+                            "RESIDENT",
+                            "PLATFORM_ADMIN",
+                            "PLATFORM_SUPPORT"
+                        ],
+                        "example": "ADMINISTRATOR"
+                    },
+                    "reason": {
+                        "type": "string",
+                        "description": "Why (10 to 500 characters, no personal data)",
+                        "example": "Alta solicitada por la administradora del edificio (ticket 1290)",
+                        "maxLength": 500,
+                        "minLength": 10
+                    }
+                },
+                "required": [
+                    "email",
+                    "fullName",
+                    "reason",
+                    "role"
+                ]
+            },
+            "CreatedAccountResponse": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "string",
+                        "format": "uuid"
+                    },
+                    "email": {
+                        "type": "string"
+                    },
+                    "fullName": {
+                        "type": "string"
+                    },
+                    "role": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "type": "string"
+                    },
+                    "accessExpiresAt": {
+                        "type": "string",
+                        "format": "date-time"
+                    }
+                }
+            },
+            "PlatformConfirmedRequest": {
+                "type": "object",
+                "description": "A destructive platform action: a reason and an explicit confirmation of the target",
+                "properties": {
+                    "reason": {
+                        "type": "string",
+                        "description": "Reason of the action, 10 to 500 characters, without personal data",
+                        "example": "Repeated abuse reported by the administrator of the building (ticket 1240)",
+                        "maxLength": 500,
+                        "minLength": 10
+                    },
+                    "confirm": {
+                        "type": "boolean",
+                        "description": "Must be true: the action is confirmed",
+                        "example": true
+                    },
+                    "confirmTarget": {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Must be the id of the path, so a click on the wrong row cannot go through",
+                        "example": "d4e5f6a7-b8c9-4d0e-9f1a-2b3c4d5e6f70"
+                    }
+                },
+                "required": [
+                    "confirm",
+                    "confirmTarget",
+                    "reason"
+                ]
+            },
+            "PlatformReasonRequest": {
+                "type": "object",
+                "description": "Why the staff of Rumi does this; it goes to the audit log",
+                "properties": {
+                    "reason": {
+                        "type": "string",
+                        "description": "Reason of the action, 10 to 500 characters, without personal data",
+                        "example": "The user reported a lost phone; sessions closed at their request (ticket 1234)",
+                        "maxLength": 500,
+                        "minLength": 10
+                    }
+                },
+                "required": [
+                    "reason"
+                ]
+            },
+            "CreateSupportAccountRequest": {
+                "type": "object",
+                "properties": {
+                    "email": {
+                        "type": "string",
+                        "example": "soporte.lucia@rumi.pe",
+                        "maxLength": 254,
+                        "minLength": 0
+                    },
+                    "fullName": {
+                        "type": "string",
+                        "example": "Lucia Paredes",
+                        "maxLength": 100,
+                        "minLength": 0
+                    },
+                    "accessExpiresAt": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "End of the access: in the future, at most 90 days away",
+                        "example": "2027-02-27T05:00:00Z"
+                    },
+                    "reason": {
+                        "type": "string",
+                        "description": "Why (10 to 500 characters, no personal data)",
+                        "example": "Alta solicitada por la administradora del edificio (ticket 1290)",
+                        "maxLength": 500,
+                        "minLength": 10
+                    }
+                },
+                "required": [
+                    "accessExpiresAt",
+                    "email",
+                    "fullName",
+                    "reason"
+                ]
+            },
+            "PlatformEmailResponse": {
+                "type": "object",
+                "description": "The email of the platform was accepted and audited",
+                "properties": {
+                    "messageId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Id of the send, also in the audit entries",
+                        "example": "5b0e7c2a-1d3f-4a6b-8c9d-0e1f2a3b4c5d"
+                    },
+                    "recipients": {
+                        "type": "integer",
+                        "format": "int32",
+                        "description": "How many users will get the email",
+                        "example": 1
+                    }
+                }
+            },
+            "DeviceTokenRequest": {
+                "type": "object",
+                "description": "Firebase token of the device of the signed-in user",
+                "properties": {
+                    "token": {
+                        "type": "string",
+                        "description": "Firebase Cloud Messaging registration token of the device",
+                        "example": "dQw4w9WgXcQ:APA91bHun4MxP5egoKMwt2KZFBaFUH-1RYqx",
+                        "maxLength": 1024,
+                        "minLength": 0
+                    },
+                    "platform": {
+                        "type": "string",
+                        "description": "Platform of the device",
+                        "enum": [
+                            "ANDROID",
+                            "IOS",
+                            "WEB"
+                        ],
+                        "example": "ANDROID",
+                        "pattern": "ANDROID|IOS|WEB"
+                    }
+                },
+                "required": [
+                    "platform",
+                    "token"
+                ]
+            },
+            "DeviceTokenResponse": {
+                "type": "object",
+                "description": "A registered device, without its token",
+                "properties": {
+                    "id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Id of the registered device",
+                        "example": "5c1d7e9a-3b2f-4d6e-8a1c-9f0e2d4b6a8c"
+                    },
+                    "platform": {
+                        "type": "string",
+                        "description": "Platform of the device",
+                        "enum": [
+                            "ANDROID",
+                            "IOS",
+                            "WEB"
+                        ],
+                        "example": "ANDROID"
+                    },
+                    "registeredAt": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "When the device was first registered",
+                        "example": "2026-10-29T15:00:00Z"
+                    }
+                }
+            },
             "SignUpRequest": {
                 "type": "object",
                 "description": "Data of the administrator to register",
@@ -217,36 +2407,11 @@
                         "description": "Role of the user",
                         "enum": [
                             "ADMINISTRATOR",
-                            "RESIDENT"
+                            "RESIDENT",
+                            "PLATFORM_ADMIN",
+                            "PLATFORM_SUPPORT"
                         ],
                         "example": "ADMINISTRATOR"
-                    }
-                }
-            },
-            "ProblemDetail": {
-                "type": "object",
-                "properties": {
-                    "type": {
-                        "type": "string",
-                        "format": "uri"
-                    },
-                    "title": {
-                        "type": "string"
-                    },
-                    "status": {
-                        "type": "integer",
-                        "format": "int32"
-                    },
-                    "detail": {
-                        "type": "string"
-                    },
-                    "instance": {
-                        "type": "string",
-                        "format": "uri"
-                    },
-                    "properties": {
-                        "type": "object",
-                        "additionalProperties": {}
                     }
                 }
             },
@@ -273,44 +2438,433 @@
                     "password"
                 ]
             },
-            "AuthenticationResponse": {
+            "ResetPasswordRequest": {
                 "type": "object",
-                "description": "The signed-in user and its access token",
+                "description": "Token of the reset link and the new password",
                 "properties": {
-                    "userId": {
-                        "type": "string",
-                        "format": "uuid",
-                        "description": "Id of the user",
-                        "example": "7d3c5b1e-2f4a-4c8e-9b6d-1a2b3c4d5e6f"
-                    },
-                    "email": {
-                        "type": "string",
-                        "description": "Email of the user, in lowercase",
-                        "example": "ana.torres@rumi.pe"
-                    },
-                    "role": {
-                        "type": "string",
-                        "description": "Role of the user",
-                        "enum": [
-                            "ADMINISTRATOR",
-                            "RESIDENT"
-                        ],
-                        "example": "ADMINISTRATOR"
-                    },
                     "token": {
                         "type": "string",
-                        "description": "HS256 JWT to send as 'Authorization: Bearer <token>' through the API gateway"
+                        "description": "Value of the 'token' parameter of the reset link",
+                        "example": "q3J9Zf1x7Lw0hX2bV8nR4tY6uK5mP1sD3gA7cE9iO0w",
+                        "maxLength": 128,
+                        "minLength": 0
                     },
-                    "tokenType": {
+                    "newPassword": {
                         "type": "string",
-                        "description": "Type of the token",
-                        "example": "Bearer"
+                        "format": "password",
+                        "description": "At least 8 characters and at most 72 bytes in UTF-8",
+                        "example": "Nueva-Clave-Sismo-2026"
+                    }
+                },
+                "required": [
+                    "newPassword",
+                    "token"
+                ]
+            },
+            "ForgotPasswordRequest": {
+                "type": "object",
+                "description": "Email of the account whose password was forgotten",
+                "properties": {
+                    "email": {
+                        "type": "string",
+                        "format": "email",
+                        "description": "Email of the user, in any case",
+                        "example": "ana.torres@rumi.pe",
+                        "maxLength": 254,
+                        "minLength": 0
+                    }
+                },
+                "required": [
+                    "email"
+                ]
+            },
+            "UpdatePlatformUserRequest": {
+                "type": "object",
+                "properties": {
+                    "fullName": {
+                        "type": "string",
+                        "description": "New full name; omit to keep it",
+                        "example": "Ana Maria Torres",
+                        "maxLength": 100,
+                        "minLength": 1
+                    },
+                    "removeAlertPhone": {
+                        "type": "boolean",
+                        "description": "true deletes the alert phone and its consent",
+                        "example": false
+                    },
+                    "reason": {
+                        "type": "string",
+                        "description": "Why (10 to 500 characters, no personal data)",
+                        "example": "Alta solicitada por la administradora del edificio (ticket 1290)",
+                        "maxLength": 500,
+                        "minLength": 10
+                    }
+                },
+                "required": [
+                    "reason"
+                ]
+            },
+            "ChangeRoleRequest": {
+                "type": "object",
+                "properties": {
+                    "role": {
+                        "type": "string",
+                        "enum": [
+                            "ADMINISTRATOR",
+                            "RESIDENT",
+                            "PLATFORM_ADMIN",
+                            "PLATFORM_SUPPORT"
+                        ],
+                        "example": "RESIDENT"
+                    },
+                    "reason": {
+                        "type": "string",
+                        "description": "Why (10 to 500 characters, no personal data)",
+                        "example": "Alta solicitada por la administradora del edificio (ticket 1290)",
+                        "maxLength": 500,
+                        "minLength": 10
+                    },
+                    "confirm": {
+                        "type": "boolean",
+                        "description": "Must be true",
+                        "example": true
+                    },
+                    "confirmTarget": {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Must be the id of the user of the path"
+                    }
+                },
+                "required": [
+                    "confirm",
+                    "confirmTarget",
+                    "reason",
+                    "role"
+                ]
+            },
+            "PlatformUserItem": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "string",
+                        "format": "uuid"
+                    },
+                    "fullName": {
+                        "type": "string"
+                    },
+                    "email": {
+                        "type": "string"
+                    },
+                    "role": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "type": "string"
+                    },
+                    "createdAt": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "lastLoginAt": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "subscription": {
+                        "$ref": "#/components/schemas/PlatformUserSubscription"
+                    }
+                }
+            },
+            "PlatformUserPageResponse": {
+                "type": "object",
+                "properties": {
+                    "items": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/PlatformUserItem"
+                        }
+                    },
+                    "page": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "size": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "totalElements": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "totalPages": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "totalsByRole": {
+                        "type": "object",
+                        "additionalProperties": {
+                            "type": "integer",
+                            "format": "int64"
+                        },
+                        "description": "Users of each role matching the filters but the role"
+                    }
+                }
+            },
+            "PlatformUserSubscription": {
+                "type": "object",
+                "description": "The best subscription of the user (an active one first)",
+                "properties": {
+                    "active": {
+                        "type": "boolean"
+                    },
+                    "planCode": {
+                        "type": "string"
                     },
                     "expiresAt": {
                         "type": "string",
+                        "format": "date-time"
+                    }
+                }
+            },
+            "PlatformUserDetailResponse": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "string",
+                        "format": "uuid"
+                    },
+                    "fullName": {
+                        "type": "string"
+                    },
+                    "email": {
+                        "type": "string"
+                    },
+                    "role": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "type": "string"
+                    },
+                    "createdAt": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "lastLoginAt": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "accessExpiresAt": {
+                        "type": "string",
                         "format": "date-time",
-                        "description": "When the token expires",
-                        "example": "2026-10-29T15:15:00Z"
+                        "description": "Only for PLATFORM_SUPPORT"
+                    },
+                    "buildingIds": {
+                        "type": "array",
+                        "items": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    },
+                    "alertPhone": {
+                        "type": "string",
+                        "description": "The alert phone with most digits hidden; null if the user gave none",
+                        "example": "+51******565"
+                    },
+                    "subscriptions": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/PlatformUserSubscriptionItem"
+                        }
+                    }
+                }
+            },
+            "PlatformUserSubscriptionItem": {
+                "type": "object",
+                "properties": {
+                    "subscriptionId": {
+                        "type": "string",
+                        "format": "uuid"
+                    },
+                    "buildingId": {
+                        "type": "string",
+                        "format": "uuid"
+                    },
+                    "planCode": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "type": "string"
+                    },
+                    "startsAt": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "expiresAt": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "active": {
+                        "type": "boolean"
+                    }
+                }
+            },
+            "SignupsMonth": {
+                "type": "object",
+                "properties": {
+                    "month": {
+                        "type": "string",
+                        "example": "2026-11"
+                    },
+                    "count": {
+                        "type": "integer",
+                        "format": "int64",
+                        "example": 14
+                    }
+                }
+            },
+            "UserSummaryResponse": {
+                "type": "object",
+                "properties": {
+                    "total": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "byRole": {
+                        "type": "object",
+                        "additionalProperties": {
+                            "type": "integer",
+                            "format": "int64"
+                        }
+                    },
+                    "byStatus": {
+                        "type": "object",
+                        "additionalProperties": {
+                            "type": "integer",
+                            "format": "int64"
+                        },
+                        "description": "Status that applies now: an active support account past its date counts as EXPIRED"
+                    },
+                    "signupsByMonth": {
+                        "type": "array",
+                        "description": "New ADMINISTRATOR and RESIDENT accounts per month, Lima time, the last 12 months (the current one included), oldest first; months without sign-ups count 0",
+                        "items": {
+                            "$ref": "#/components/schemas/SignupsMonth"
+                        }
+                    }
+                }
+            },
+            "SupportAccountResponse": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "string",
+                        "format": "uuid"
+                    },
+                    "fullName": {
+                        "type": "string"
+                    },
+                    "email": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "type": "string"
+                    },
+                    "accessExpiresAt": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "lastLoginAt": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "createdAt": {
+                        "type": "string",
+                        "format": "date-time"
+                    }
+                }
+            },
+            "AuditEntryItem": {
+                "type": "object",
+                "description": "One entry of the audit log",
+                "properties": {
+                    "id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "example": "2b9c1d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e"
+                    },
+                    "type": {
+                        "type": "string",
+                        "example": "PLATFORM_USER_SUSPENDED"
+                    },
+                    "source": {
+                        "type": "string",
+                        "description": "Service that recorded it",
+                        "example": "iam"
+                    },
+                    "occurredAt": {
+                        "type": "string",
+                        "format": "date-time",
+                        "example": "2026-11-29T15:00:00Z"
+                    },
+                    "actorId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Who did it; null for the system"
+                    },
+                    "actorRole": {
+                        "type": "string",
+                        "description": "Role of the actor; null for the system or when another service recorded it",
+                        "example": "PLATFORM_ADMIN"
+                    },
+                    "subjectUserId": {
+                        "type": "string",
+                        "format": "uuid"
+                    },
+                    "subjectBuildingId": {
+                        "type": "string",
+                        "format": "uuid"
+                    },
+                    "reason": {
+                        "type": "string",
+                        "description": "Reason given for a platform action; null otherwise",
+                        "example": "El usuario reporto el robo de su celular (ticket 1234)"
+                    },
+                    "details": {
+                        "type": "object",
+                        "additionalProperties": {},
+                        "description": "Ids, states and amounts",
+                        "example": {
+                            "statusBefore": "ACTIVE",
+                            "statusAfter": "SUSPENDED"
+                        }
+                    }
+                }
+            },
+            "AuditPageResponse": {
+                "type": "object",
+                "description": "A page of the audit log, newest first",
+                "properties": {
+                    "items": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/AuditEntryItem"
+                        }
+                    },
+                    "page": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "size": {
+                        "type": "integer",
+                        "format": "int32"
+                    },
+                    "totalElements": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "totalPages": {
+                        "type": "integer",
+                        "format": "int32"
                     }
                 }
             },

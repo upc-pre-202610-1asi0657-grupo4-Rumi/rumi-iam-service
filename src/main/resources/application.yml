@@ -4,6 +4,11 @@ server:
 spring:
   application:
     name: rumi-iam-service
+  servlet:
+    multipart:
+      # Emails of the platform (T10e): one PDF of up to 5 MB plus the text fields. A larger request gets 413.
+      max-file-size: 5MB
+      max-request-size: 6MB
   web:
     # Error messages are always in English, whatever the locale of the server or the client.
     locale: en
@@ -23,13 +28,118 @@ spring:
           time_zone: UTC
         type:
           preferred_instant_jdbc_type: TIMESTAMP
+  data:
+    redis:
+      # Redis of the internal network where the token versions live (T10a); the gateway reads the same keys.
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      timeout: 2s
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USERNAME:guest}
+    password: ${RABBITMQ_PASSWORD:guest}
+    # Explicit timeout: a broker that is down fails a connection attempt in 3 s instead of the 60 s of Spring, so
+    # the outbox relay (or the publisher) backs off at once and nothing waits for it.
+    connection-timeout: 3s
+    # The outbox relay waits for the broker to confirm each event; an event that no queue receives
+    # comes back (mandatory) and stays in the outbox until a consumer has bound its queue.
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
+    listener:
+      simple:
+        # A failing message is retried a few times (for example, the database is briefly down); after that,
+        # or at once for a message that cannot be applied, it goes to the dead letter queue.
+        default-requeue-rejected: false
+        retry:
+          enabled: true
+          max-attempts: 3
+          initial-interval: 1s
+          multiplier: 2
 
 rumi:
+  messaging:
+    # true: the outbox relay publishes to RabbitMQ; false: it only logs the events (dev profile).
+    enabled: ${MESSAGING_ENABLED:true}
+  audit:
+    # Audit entries older than this are deleted every day (T10b). The history of an anonymized user stays: it only
+    # ever holds its UUID.
+    retention: ${AUDIT_RETENTION:P365D}
+    cleanup:
+      cron: ${AUDIT_CLEANUP_CRON:0 30 3 * * *}
+  outbox:
+    relay:
+      enabled: ${OUTBOX_RELAY_ENABLED:true}
+      interval: ${OUTBOX_RELAY_INTERVAL:PT2S}
+      batch-size: 50
+      max-attempts: 10
+      initial-backoff: PT5S
+      max-backoff: PT10M
+      publish-timeout: PT5S
+    cleanup:
+      # Published and failed events are kept this long, then deleted every day at 03:00 (server time). Their
+      # payload may carry an email address (AlertContactChanged), so failed events are not kept either.
+      retention: ${OUTBOX_RETENTION:P7D}
+      cron: "0 0 3 * * *"
+  token-version:
+    # redis (default: what the gateway reads) or memory (dev profile and tests).
+    store: ${TOKEN_VERSION_STORE:redis}
+  platform:
+    # Support accounts past their access expiry date are marked EXPIRED (and their tokens revoked) this often.
+    support-expiry-check: ${PLATFORM_SUPPORT_EXPIRY_CHECK:PT1M}
+    # Longest access a support account can get when it is created.
+    support-max-access: ${PLATFORM_SUPPORT_MAX_ACCESS:P90D}
+    # How long the activation link of an account created by the staff works (T10c).
+    activation-ttl: ${PLATFORM_ACTIVATION_TTL:PT72H}
+    # Emails of the platform (T10e): an email to a role reaches at most this many active users.
+    email:
+      max-recipients: ${PLATFORM_EMAIL_MAX_RECIPIENTS:200}
+    # Platform administrators created at startup (README, "Platform accounts"). Off by default; the password comes
+    # only from the environment and is never logged. Fills a free slot (at most 2) and is idempotent.
+    bootstrap:
+      enabled: ${PLATFORM_BOOTSTRAP_ENABLED:false}
+      admin-email: ${PLATFORM_ADMIN_EMAIL:}
+      admin-password: ${PLATFORM_ADMIN_PASSWORD:}
+      admin-name: ${PLATFORM_ADMIN_NAME:Admin Rumi}
   security:
     jwt:
       # HS256 key shared with rumi-api-gateway. Required, at least 32 bytes; there is no default on purpose.
       secret: ${JWT_SECRET:}
       expiration: ${JWT_EXPIRATION:PT15M}
+    token-reissue:
+      # POST /api/v1/users/me/token answers 401 when the password sign-in is older than this.
+      max-session-age: ${TOKEN_REISSUE_MAX_SESSION_AGE:PT12H}
+  password-reset:
+    # Frontend page that opens the reset link; the token goes in the fragment: <base-url>#token=...
+    base-url: ${PASSWORD_RESET_BASE_URL:http://localhost:4200/reset-password}
+    # How long a reset link works (US03: 30 minutes).
+    ttl: ${PASSWORD_RESET_TTL:PT30M}
+    # Reset emails a user can get per hour; more requests answer 202 and send nothing.
+    max-requests-per-hour: ${PASSWORD_RESET_MAX_PER_HOUR:3}
+  # Emails (README, "Integración con Amazon SES"). No credentials here: Mailpit needs none and SES takes them
+  # from the default AWS chain (environment, profile or the role of the instance).
+  email:
+    # fake (default: nothing leaves the process), smtp (Mailpit in local) or ses (Amazon SES).
+    provider: ${EMAIL_PROVIDER:fake}
+    # With ses it must be a verified identity (an address or a domain).
+    from: ${EMAIL_FROM:Rumi <no-reply@rumi.local>}
+    retry:
+      # Attempts per email, the first one included; only transient failures are retried (1 s, then 2 s).
+      max-attempts: 3
+      initial-backoff: 1s
+    smtp:
+      host: ${SMTP_HOST:localhost}
+      port: ${SMTP_PORT:1025}
+      connect-timeout: 3s
+      read-timeout: 5s
+    ses:
+      region: ${AWS_REGION:us-east-1}
+      # Optional: a configuration set to publish bounces and complaints (SNS, CloudWatch).
+      configuration-set: ${SES_CONFIGURATION_SET:}
+      api-call-timeout: 10s
+      api-call-attempt-timeout: 5s
 
 springdoc:
   api-docs:

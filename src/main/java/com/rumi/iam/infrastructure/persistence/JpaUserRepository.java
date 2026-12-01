@@ -7,6 +7,9 @@ import com.rumi.iam.domain.repository.UserRepository;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Repository;
 
+import java.time.Instant;
+import java.util.List;
+import java.util.Set;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -47,6 +50,21 @@ public class JpaUserRepository implements UserRepository {
         }
     }
 
+    @Override
+    public Set<Integer> usedPlatformAdminSlots() {
+        return Set.copyOf(springDataRepository.findUsedPlatformAdminSlots());
+    }
+
+    @Override
+    public List<User> findSupportAccountsToExpire(Instant now) {
+        return springDataRepository.findSupportAccountsToExpire(now).stream().map(this::toDomain).toList();
+    }
+
+    @Override
+    public List<User> findWithRevokedTokens() {
+        return springDataRepository.findByTokenVersionGreaterThan(0).stream().map(this::toDomain).toList();
+    }
+
     private UserJpaEntity toEntity(User user) {
         return new UserJpaEntity(
                 user.getId(),
@@ -55,7 +73,8 @@ public class JpaUserRepository implements UserRepository {
                 user.getPasswordHash(),
                 user.getRole(),
                 user.getBuildingIds(),
-                user.getCreatedAt()
+                user.getCreatedAt(),
+                user.getAccount()
         );
     }
 
@@ -67,7 +86,8 @@ public class JpaUserRepository implements UserRepository {
                 entity.getPasswordHash(),
                 entity.getRole(),
                 entity.getBuildingIds(),
-                entity.getCreatedAt()
+                entity.getCreatedAt(),
+                entity.getAccount()
         );
     }
 }
