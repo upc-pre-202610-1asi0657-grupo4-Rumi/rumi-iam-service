@@ -83,8 +83,11 @@ public class AuthenticationController {
 
     @Operation(
             summary = "Sign in",
-            description = "US02. Returns an HS256 JWT with the claims sub, role, buildingIds and exp, "
-                    + "which the API gateway validates on every request."
+            description = "US02. Returns an HS256 JWT with the claims sub, role, buildingIds, auth_time, tv (token "
+                    + "version) and exp, which the API gateway validates on every request. The role is ADMINISTRATOR "
+                    + "or RESIDENT for the users of a building, PLATFORM_ADMIN or PLATFORM_SUPPORT for the staff of "
+                    + "Rumi (whose buildingIds is always empty). Only an ACTIVE account signs in: after the right "
+                    + "password, a suspended, expired or not activated account gets 403 with the reason in detail."
     )
     @ApiResponse(responseCode = "200", description = "The credentials are valid",
             content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
@@ -95,6 +98,19 @@ public class AuthenticationController {
     @ApiResponse(responseCode = "401", description = "Unknown email or wrong password; the answer is the same for both",
             content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
                     schema = @Schema(implementation = ProblemDetail.class)))
+    @ApiResponse(responseCode = "403", description = "The password is right but the account cannot sign in: suspended "
+            + "by the staff of Rumi, a support account past its access date, or an account created by the staff that "
+            + "was not activated yet. Only given after the right password, so it never tells whether an email exists",
+            content = @Content(mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+                    schema = @Schema(implementation = ProblemDetail.class),
+                    examples = {
+                            @ExampleObject(name = "Suspended", value = """
+                                    {"type":"about:blank","title":"Forbidden","status":403,                                    "detail":"This account is suspended. Contact the support of Rumi.",                                    "instance":"/api/v1/authentication/sign-in"}"""),
+                            @ExampleObject(name = "Support access ended", value = """
+                                    {"type":"about:blank","title":"Forbidden","status":403,                                    "detail":"The access of this account has ended.",                                    "instance":"/api/v1/authentication/sign-in"}"""),
+                            @ExampleObject(name = "Not activated", value = """
+                                    {"type":"about:blank","title":"Forbidden","status":403,                                    "detail":"This account is not activated yet: use the link of the invitation email.",                                    "instance":"/api/v1/authentication/sign-in"}""")
+                    }))
     @PostMapping("/sign-in")
     public AuthenticationResponse signIn(@Valid @RequestBody SignInRequest request) {
         return AuthenticationResponse.from(authenticationService.signIn(request.email(), request.password()));

@@ -13,7 +13,7 @@ public record AuthenticationResponse(
         UUID userId,
         @Schema(description = "Email of the user, in lowercase", example = "ana.torres@rumi.pe")
         String email,
-        @Schema(description = "Role of the user", example = "ADMINISTRATOR", allowableValues = {"ADMINISTRATOR", "RESIDENT"})
+        @Schema(description = "Role of the user", example = "ADMINISTRATOR", allowableValues = {"ADMINISTRATOR", "RESIDENT", "PLATFORM_ADMIN", "PLATFORM_SUPPORT"})
         String role,
         @Schema(description = "HS256 JWT to send as 'Authorization: Bearer <token>' through the API gateway")
         String token,

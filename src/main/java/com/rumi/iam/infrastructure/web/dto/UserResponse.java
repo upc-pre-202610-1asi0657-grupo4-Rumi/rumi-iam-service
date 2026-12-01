@@ -13,7 +13,7 @@ public record UserResponse(
         String email,
         @Schema(description = "Full name of the user", example = "Ana Torres")
         String fullName,
-        @Schema(description = "Role of the user", example = "ADMINISTRATOR", allowableValues = {"ADMINISTRATOR", "RESIDENT"})
+        @Schema(description = "Role of the user", example = "ADMINISTRATOR", allowableValues = {"ADMINISTRATOR", "RESIDENT", "PLATFORM_ADMIN", "PLATFORM_SUPPORT"})
         String role
 ) {
 
