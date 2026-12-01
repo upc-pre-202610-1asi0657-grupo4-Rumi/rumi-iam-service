@@ -3,6 +3,7 @@ package com.rumi.iam.infrastructure.messaging.rabbitmq;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.rumi.iam.application.AuditTrailApplicationService;
+import com.rumi.iam.domain.model.Role;
 import com.rumi.iam.domain.model.UserSubscription;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -38,9 +39,17 @@ public class SubscriptionChangedSubscriber {
     public void onSubscriptionChanged(Message message) {
         SubscriptionChangedMessage event = read(message);
         try {
-            if (!auditTrail.applySubscriptionChanged(event.eventId(), new UserSubscription(event.subscriptionId(),
-                    event.ownerId(), event.buildingId(), event.planCode(), event.status(), event.startsAt(),
-                    event.expiresAt(), event.occurredAt()))) {
+            UserSubscription subscription = new UserSubscription(event.subscriptionId(), event.ownerId(),
+                    event.buildingId(), event.planCode(), event.status(), event.startsAt(), event.expiresAt(),
+                    event.occurredAt());
+            boolean applied;
+            if (event.correction() == null) {
+                applied = auditTrail.applySubscriptionChanged(event.eventId(), subscription);
+            } else {
+                applied = auditTrail.applySubscriptionCorrection(event.eventId(), subscription, event.actorId(),
+                        Role.valueOf(event.actorRole()), event.correction(), event.previousExpiresAt(), event.reason());
+            }
+            if (!applied) {
                 LOGGER.info("SubscriptionChanged {} was already applied; discarded", event.eventId());
             }
         } catch (DataIntegrityViolationException concurrentDuplicate) {
@@ -64,11 +73,21 @@ public class SubscriptionChangedSubscriber {
     /** JSON of rumi-billing-service on rumi.billing.events, routing key billing.subscription.changed. */
     record SubscriptionChangedMessage(UUID eventId, UUID subscriptionId, UUID buildingId, UUID ownerId,
                                       String planCode, String status, Instant startsAt, Instant expiresAt,
-                                      Instant occurredAt) {
+                                      Instant occurredAt, UUID actorId, String actorRole, String correction,
+                                      Instant previousExpiresAt, String reason) {
 
         boolean isComplete() {
-            return eventId != null && subscriptionId != null && buildingId != null && ownerId != null
-                    && planCode != null && status != null && occurredAt != null;
+            boolean baseFieldsPresent = eventId != null && subscriptionId != null && buildingId != null
+                    && ownerId != null && planCode != null && status != null && occurredAt != null;
+            if (!baseFieldsPresent) {
+                return false;
+            }
+            if (correction == null) {
+                return actorId == null && actorRole == null && reason == null && previousExpiresAt == null;
+            }
+            return actorId != null && Role.PLATFORM_ADMIN.name().equals(actorRole)
+                    && ("EXPIRY_EXTENDED".equals(correction) || "CANCELLED".equals(correction))
+                    && reason != null && !reason.isBlank() && reason.length() <= 500;
         }
     }
 }

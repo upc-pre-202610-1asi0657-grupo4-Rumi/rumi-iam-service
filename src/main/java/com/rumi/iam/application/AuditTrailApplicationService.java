@@ -1,6 +1,7 @@
 package com.rumi.iam.application;
 
 import com.rumi.iam.domain.model.AuditEntry;
+import com.rumi.iam.domain.model.Role;
 import com.rumi.iam.domain.model.UserSubscription;
 import com.rumi.iam.domain.repository.AuditEntryRepository;
 import com.rumi.iam.domain.repository.AuditTrail;
@@ -89,6 +90,37 @@ public class AuditTrailApplicationService {
         }
         audit.add(AuditEntry.fromEvent(eventId, "billing", AuditEntry.SUBSCRIPTION_CHANGED, subscription.userId(),
                 subscription.buildingId(), subscription.userId(), subscription.updatedAt(), details));
+        processedEvents.markProcessed(eventId, SUBSCRIPTION_CHANGED_EVENT, now());
+        return true;
+    }
+
+    /** Applies a platform correction from Billing to the subscription projection and the audit trail atomically. */
+    @Transactional
+    public boolean applySubscriptionCorrection(UUID eventId, UserSubscription subscription, UUID actorId,
+                                               Role actorRole, String correction, Instant previousExpiresAt,
+                                               String reason) {
+        if (processedEvents.isProcessed(eventId)) {
+            return false;
+        }
+        boolean newer = subscriptions.findById(subscription.subscriptionId())
+                .map(stored -> !stored.updatedAt().isAfter(subscription.updatedAt()))
+                .orElse(true);
+        if (newer) {
+            subscriptions.save(subscription);
+        }
+        Map<String, Object> details = new HashMap<>();
+        details.put("subscriptionId", subscription.subscriptionId().toString());
+        details.put("correction", correction);
+        details.put("status", subscription.status());
+        if (previousExpiresAt != null) {
+            details.put("previousExpiresAt", previousExpiresAt.toString());
+        }
+        if (subscription.expiresAt() != null) {
+            details.put("expiresAt", subscription.expiresAt().toString());
+        }
+        audit.add(new AuditEntry(UUID.randomUUID(), eventId, subscription.userId(), subscription.buildingId(),
+                actorId, actorRole, AuditEntry.PLATFORM_SUBSCRIPTION_CORRECTED, "billing", subscription.updatedAt(),
+                reason, details));
         processedEvents.markProcessed(eventId, SUBSCRIPTION_CHANGED_EVENT, now());
         return true;
     }

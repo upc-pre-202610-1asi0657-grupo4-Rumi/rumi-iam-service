@@ -392,6 +392,7 @@ stays as its anonymous id after it is anonymized, so the history is kept.
 | `BUILDING_REGISTERED`, `RESIDENT_JOINED_BUILDING` | building | When IAM links the user to the building (a link that already existed is not recorded again) |
 | `INVITATION_CREATED` | building | Event `InvitationCreated` (queue `rumi.iam.audit`) |
 | `SUBSCRIPTION_CHANGED` | billing | Event `SubscriptionChanged` (queue `rumi.iam.subscription-changed`) |
+| `PLATFORM_SUBSCRIPTION_CORRECTED` | billing | Corrected `SubscriptionChanged` event with actor, role, reason and previous expiry (same queue) |
 | `PAYMENT_RECORDED` | billing | Event `PaymentRecorded` (queue `rumi.iam.audit`) |
 | `ALERT_ACKNOWLEDGED`, `ALERT_RESOLVED` | notification | Events of Notification (queue `rumi.iam.audit`) |
 

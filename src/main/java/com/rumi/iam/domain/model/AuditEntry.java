@@ -35,6 +35,7 @@ public record AuditEntry(UUID id, UUID eventId, UUID subjectUserId, UUID subject
     public static final String RESIDENT_JOINED_BUILDING = "RESIDENT_JOINED_BUILDING";
     public static final String INVITATION_CREATED = "INVITATION_CREATED";
     public static final String SUBSCRIPTION_CHANGED = "SUBSCRIPTION_CHANGED";
+    public static final String PLATFORM_SUBSCRIPTION_CORRECTED = "PLATFORM_SUBSCRIPTION_CORRECTED";
     public static final String PAYMENT_RECORDED = "PAYMENT_RECORDED";
     public static final String ALERT_ACKNOWLEDGED = "ALERT_ACKNOWLEDGED";
     public static final String ALERT_RESOLVED = "ALERT_RESOLVED";

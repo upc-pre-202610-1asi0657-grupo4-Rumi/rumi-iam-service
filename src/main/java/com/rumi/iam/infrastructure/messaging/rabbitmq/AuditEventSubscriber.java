@@ -24,9 +24,9 @@ import java.util.UUID;
 
 /**
  * Writes in the audit timeline the events of other services that are about a user (T10b): InvitationCreated
- * (Building), PaymentRecorded (Billing), AlertAcknowledged and AlertResolved (Notification). The routing key tells
- * which event it is. Only ids, states and amounts are copied to the details, never personal data. Idempotent by the
- * eventId of the event; a malformed or incomplete message, or an unknown routing key, goes to the dead letter queue.
+ * (Building), PaymentRecorded (Billing), AlertAcknowledged and AlertResolved (Notification).
+ * The routing key tells which event it is. Only ids, states and amounts are copied to the details, never personal data.
+ * Idempotent by the eventId of the event; malformed or incomplete messages and unknown routing keys go to the DLQ.
  */
 @Component
 public class AuditEventSubscriber {

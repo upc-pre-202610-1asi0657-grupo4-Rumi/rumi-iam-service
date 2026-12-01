@@ -10,8 +10,8 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 /**
- * Queues of IAM for the platform (T10b): SubscriptionChanged of Billing (subscriptions of the users and their audit
- * timeline) and the audit queue, bound to the events of Building, Billing and Notification that go to the timeline.
+ * Queues of IAM for the platform: SubscriptionChanged from Billing updates the user's subscription projection and
+ * timeline; the audit queue is bound to other events of Building, Billing and Notification.
  * The exchanges are declared here too, with the same parameters as in their services (topic, durable), so the
  * services can start in any order. A message that cannot be applied goes to the dead letter queue.
  */
@@ -60,6 +60,7 @@ public class PlatformEventsMessagingConfiguration {
         return BindingBuilder.bind(subscriptionChangedQueue).to(billingEventsExchange)
                 .with(SUBSCRIPTION_CHANGED_ROUTING_KEY);
     }
+
 
     @Bean
     public Queue auditQueue() {

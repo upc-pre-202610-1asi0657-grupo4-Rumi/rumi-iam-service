@@ -1,6 +1,7 @@
 package com.rumi.iam.infrastructure.messaging.rabbitmq;
 
 import com.rumi.iam.PostgresTestContainer;
+import com.rumi.iam.domain.model.AuditEntry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.amqp.core.Message;
@@ -122,6 +123,44 @@ class PlatformEventsSubscriberIntegrationTest {
                 String.class, payment)).isEqualTo("199.00");
         assertThat(jdbcTemplate.queryForList("SELECT DISTINCT source FROM audit_entries ORDER BY source",
                 String.class)).containsExactly("billing", "building", "notification");
+    }
+
+    @Test
+    void aPlatformSubscriptionCorrectionUpdatesTheProjectionAndAuditOnce() {
+        UUID eventId = UUID.randomUUID();
+        UUID subscriptionId = UUID.randomUUID();
+        UUID actor = UUID.randomUUID();
+        Instant expiresAt = T0.plus(Duration.ofDays(60));
+        String event = "{\"eventId\":\"" + eventId + "\",\"subscriptionId\":\"" + subscriptionId
+                + "\",\"buildingId\":\"" + BUILDING + "\",\"ownerId\":\"" + OWNER
+                + "\",\"planCode\":\"MONTHLY\",\"status\":\"ACTIVE\",\"startsAt\":\"" + T0
+                + "\",\"expiresAt\":\"" + expiresAt + "\",\"actorId\":\"" + actor
+                + "\",\"actorRole\":\"PLATFORM_ADMIN\",\"correction\":\"EXPIRY_EXTENDED\","
+                + "\"previousExpiresAt\":\"" + T0.plus(Duration.ofDays(30)) + "\","
+                + "\"reason\":\"Approved support ticket 1240\",\"occurredAt\":\"" + T0.plusSeconds(1)
+                + "\"}";
+
+        publish(PlatformEventsMessagingConfiguration.BILLING_EXCHANGE,
+                PlatformEventsMessagingConfiguration.SUBSCRIPTION_CHANGED_ROUTING_KEY, event);
+        publish(PlatformEventsMessagingConfiguration.BILLING_EXCHANGE,
+                PlatformEventsMessagingConfiguration.SUBSCRIPTION_CHANGED_ROUTING_KEY, event);
+
+        awaitUntil(() -> count("SELECT count(*) FROM processed_events WHERE event_id = '" + eventId + "'") == 1);
+        awaitUntil(() -> types().contains(AuditEntry.PLATFORM_SUBSCRIPTION_CORRECTED));
+        sleep(Duration.ofSeconds(1));
+        assertThat(types()).containsExactly(AuditEntry.PLATFORM_SUBSCRIPTION_CORRECTED);
+        assertThat(jdbcTemplate.queryForObject("SELECT plan_code || ' ' || status FROM user_subscriptions"
+                + " WHERE subscription_id = ?", String.class, subscriptionId)).isEqualTo("MONTHLY ACTIVE");
+        assertThat(jdbcTemplate.queryForObject("SELECT EXTRACT(EPOCH FROM expires_at)::bigint FROM user_subscriptions"
+                + " WHERE subscription_id = ?", Long.class, subscriptionId)).isEqualTo(expiresAt.getEpochSecond());
+        assertThat(jdbcTemplate.queryForObject("SELECT actor_id FROM audit_entries WHERE event_id = ?", UUID.class,
+                eventId)).isEqualTo(actor);
+        assertThat(jdbcTemplate.queryForObject("SELECT actor_role FROM audit_entries WHERE event_id = ?", String.class,
+                eventId)).isEqualTo("PLATFORM_ADMIN");
+        assertThat(jdbcTemplate.queryForObject("SELECT reason FROM audit_entries WHERE event_id = ?", String.class,
+                eventId)).isEqualTo("Approved support ticket 1240");
+        assertThat(jdbcTemplate.queryForObject("SELECT details ->> 'correction' FROM audit_entries WHERE event_id = ?",
+                String.class, eventId)).isEqualTo("EXPIRY_EXTENDED");
     }
 
     @Test
