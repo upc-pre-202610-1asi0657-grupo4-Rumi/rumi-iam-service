@@ -12,6 +12,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.time.Duration;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 
@@ -83,7 +84,9 @@ public class PasswordRecoverySteps {
         assertThat(users.findByEmail(email)).hasValueSatisfying(user ->
                 assertThat(notifier.sent()).singleElement().satisfies(link -> {
                     assertThat(link.userId()).isEqualTo(user.getId());
-                    assertThat(link.expiresAt()).isEqualTo(clock.instant().plus(Duration.ofMinutes(30)));
+                    // The clock of the scenarios has nanoseconds on Linux; IAM stores its instants truncated to seconds.
+                    assertThat(link.expiresAt())
+                            .isEqualTo(clock.instant().truncatedTo(ChronoUnit.SECONDS).plus(Duration.ofMinutes(30)));
                 }));
     }
 
