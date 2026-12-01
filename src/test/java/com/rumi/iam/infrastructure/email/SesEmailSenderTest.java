@@ -57,6 +57,33 @@ class SesEmailSenderTest {
     }
 
     @Test
+    void anEmailWithAPdfGoesAsARawMimeMessage() throws Exception {
+        when(client.sendEmail(any(SendEmailRequest.class)))
+                .thenReturn(SendEmailResponse.builder().messageId("ses-message-2").build());
+        byte[] pdf = "%PDF-1.7\n%%EOF\n".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        EmailMessage withPdf = new EmailMessage("ana.torres@rumi.pe", "Simulacro del 5 de diciembre",
+                "<p>Hola</p>", "Hola", "platform-email:1:2", java.util.List.of(
+                        new com.rumi.iam.domain.service.EmailAttachment("Plan de simulacro.pdf", "application/pdf",
+                                pdf)));
+
+        new SesEmailSender(client, "Rumi <no-reply@rumi.pe>", null).send(withPdf);
+
+        ArgumentCaptor<SendEmailRequest> request = ArgumentCaptor.forClass(SendEmailRequest.class);
+        verify(client).sendEmail(request.capture());
+        SendEmailRequest sent = request.getValue();
+        assertThat(sent.content().simple()).isNull();
+        assertThat(sent.destination().toAddresses()).containsExactly("ana.torres@rumi.pe");
+        jakarta.mail.internet.MimeMessage mime = new jakarta.mail.internet.MimeMessage(
+                jakarta.mail.Session.getInstance(new java.util.Properties()),
+                sent.content().raw().data().asInputStream());
+        assertThat(mime.getSubject()).isEqualTo("Simulacro del 5 de diciembre");
+        assertThat(mime.getFrom()[0].toString()).isEqualTo("Rumi <no-reply@rumi.pe>");
+        String raw = sent.content().raw().data().asUtf8String();
+        assertThat(raw).contains("application/pdf").contains("Plan de simulacro.pdf")
+                .contains("Content-Transfer-Encoding: base64");
+    }
+
+    @Test
     void theConfigurationSetIsOptional() {
         when(client.sendEmail(any(SendEmailRequest.class)))
                 .thenReturn(SendEmailResponse.builder().messageId("ses-message-1").build());

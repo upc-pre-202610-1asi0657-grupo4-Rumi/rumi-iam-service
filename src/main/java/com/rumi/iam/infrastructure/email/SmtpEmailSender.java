@@ -21,7 +21,8 @@ import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 
 /**
- * EmailSender over SMTP (rumi.email.provider=smtp), for Mailpit in local. One attempt per call, with the
+ * EmailSender over SMTP (rumi.email.provider=smtp), for Mailpit in local. The attachments of the message, if any, go
+ * as parts of the multipart message. One attempt per call, with the
  * connect, read and write timeouts of the JavaMailSender. Failures are classified:
  * <ul>
  *   <li>no connection (refused, unknown host, connect timeout) or a 4xx reply: TRANSIENT;</li>
@@ -49,6 +50,7 @@ public class SmtpEmailSender implements EmailSender {
             helper.setTo(message.to());
             helper.setSubject(message.subject());
             helper.setText(message.textBody(), message.htmlBody());
+            MimeAttachments.addTo(helper, message.attachments());
         } catch (MessagingException invalid) {
             throw new EmailSendException(Outcome.PERMANENT, "The message could not be built", invalid);
         }

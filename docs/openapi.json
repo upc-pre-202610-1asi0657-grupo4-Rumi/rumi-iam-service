@@ -13,6 +13,10 @@
     ],
     "tags": [
         {
+            "name": "Platform: communications",
+            "description": "Emails of the staff of Rumi to users (T10e)"
+        },
+        {
             "name": "Alert phone",
             "description": "Mobile number for the SMS of emergency alerts, with consent (Ley 29733)"
         },
@@ -917,6 +921,155 @@
                             "*/*": {
                                 "schema": {
                                     "$ref": "#/components/schemas/CreatedAccountResponse"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/platform/communications/email": {
+            "post": {
+                "tags": [
+                    "Platform: communications"
+                ],
+                "summary": "Send an email to a user or to a role",
+                "description": "multipart/form-data with subject, body (plain text), reason (10 to 500 characters), exactly one of userId (an active user) or role (ADMINISTRATOR or RESIDENT: every active user of that role, at most 200) and an optional attachment: one PDF of up to 5 MB. Only a PLATFORM_ADMIN sends. One audit entry per recipient keeps the id of the send, the number of recipients and the size of the PDF, never the subject, the body or the file. The emails leave through the configured provider (Mailpit in local, Amazon SES in the cloud).",
+                "operationId": "sendEmail",
+                "parameters": [
+                    {
+                        "name": "userId",
+                        "in": "query",
+                        "description": "The user that receives the email",
+                        "required": false,
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    },
+                    {
+                        "name": "role",
+                        "in": "query",
+                        "description": "Every active user of this role receives the email",
+                        "required": false,
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                "ADMINISTRATOR",
+                                "RESIDENT",
+                                "PLATFORM_ADMIN",
+                                "PLATFORM_SUPPORT"
+                            ]
+                        }
+                    },
+                    {
+                        "name": "subject",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "body",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "reason",
+                        "in": "query",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "multipart/form-data": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "attachment": {
+                                        "type": "string",
+                                        "format": "binary",
+                                        "description": "One PDF of up to 5 MB"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "202": {
+                        "description": "Accepted and audited; the emails are on their way",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/PlatformEmailResponse"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "A field is missing or too long, the reason is too short, both or none of userId and role, or the attachment is not a PDF or has more than 5 MB",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ProblemDetail"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "No valid X-User-Id: the request did not come through the gateway",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/PlatformEmailResponse"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Not a PLATFORM_ADMIN",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/PlatformEmailResponse"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "No user has that id",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/PlatformEmailResponse"
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "The user is not active, or no active user has the role",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/PlatformEmailResponse"
+                                }
+                            }
+                        }
+                    },
+                    "413": {
+                        "description": "The request is larger than 6 MB",
+                        "content": {
+                            "*/*": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/PlatformEmailResponse"
                                 }
                             }
                         }
@@ -2122,6 +2275,24 @@
                     "fullName",
                     "reason"
                 ]
+            },
+            "PlatformEmailResponse": {
+                "type": "object",
+                "description": "The email of the platform was accepted and audited",
+                "properties": {
+                    "messageId": {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Id of the send, also in the audit entries",
+                        "example": "5b0e7c2a-1d3f-4a6b-8c9d-0e1f2a3b4c5d"
+                    },
+                    "recipients": {
+                        "type": "integer",
+                        "format": "int32",
+                        "description": "How many users will get the email",
+                        "example": 1
+                    }
+                }
             },
             "DeviceTokenRequest": {
                 "type": "object",

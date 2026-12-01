@@ -29,6 +29,7 @@ public class PlatformEventsMessagingConfiguration {
     public static final String PAYMENT_RECORDED_ROUTING_KEY = "billing.payment.recorded";
     public static final String ALERT_ACKNOWLEDGED_ROUTING_KEY = "notification.alert.acknowledged";
     public static final String ALERT_RESOLVED_ROUTING_KEY = "notification.alert.resolved";
+    public static final String PLATFORM_SMS_SENT_ROUTING_KEY = "notification.platform.sms-sent";
     public static final String AUDIT_QUEUE = "rumi.iam.audit";
     public static final String AUDIT_DLQ = AUDIT_QUEUE + ".dlq";
 
@@ -82,6 +83,7 @@ public class PlatformEventsMessagingConfiguration {
                         .with(INVITATION_CREATED_ROUTING_KEY),
                 BindingBuilder.bind(auditQueue).to(billingEventsExchange).with(PAYMENT_RECORDED_ROUTING_KEY),
                 BindingBuilder.bind(auditQueue).to(notificationEventsExchange).with(ALERT_ACKNOWLEDGED_ROUTING_KEY),
-                BindingBuilder.bind(auditQueue).to(notificationEventsExchange).with(ALERT_RESOLVED_ROUTING_KEY));
+                BindingBuilder.bind(auditQueue).to(notificationEventsExchange).with(ALERT_RESOLVED_ROUTING_KEY),
+                BindingBuilder.bind(auditQueue).to(notificationEventsExchange).with(PLATFORM_SMS_SENT_ROUTING_KEY));
     }
 }
