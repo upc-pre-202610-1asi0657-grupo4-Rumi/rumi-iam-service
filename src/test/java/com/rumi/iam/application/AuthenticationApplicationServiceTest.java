@@ -59,6 +59,15 @@ class AuthenticationApplicationServiceTest {
     }
 
     @Test
+    void theStoredInstantsHaveNoFractionOfASecond() {
+        clock.setInstant(UserFixtures.CREATED_AT.plusNanos(122_094_500));
+
+        User user = service.signUp(" Ana.Torres@Rumi.pe ", UserFixtures.FULL_NAME, UserFixtures.PASSWORD);
+
+        assertThat(user.getCreatedAt()).isEqualTo(UserFixtures.CREATED_AT);
+    }
+
+    @Test
     void signsUpAnAdministratorAndStoresOnlyTheHashOfThePassword() {
         User user = service.signUp(" Ana.Torres@Rumi.pe ", UserFixtures.FULL_NAME, UserFixtures.PASSWORD);
 
