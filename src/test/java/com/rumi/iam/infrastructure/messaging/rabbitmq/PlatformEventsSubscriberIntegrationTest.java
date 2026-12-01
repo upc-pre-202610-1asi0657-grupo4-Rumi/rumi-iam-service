@@ -125,6 +125,23 @@ class PlatformEventsSubscriberIntegrationTest {
     }
 
     @Test
+    void aPlatformSmsGoesToThePlatformAuditWithItsActorAndReason() {
+        UUID admin = UUID.randomUUID();
+        UUID campaign = UUID.randomUUID();
+        publish(PlatformEventsMessagingConfiguration.NOTIFICATION_EXCHANGE,
+                PlatformEventsMessagingConfiguration.PLATFORM_SMS_SENT_ROUTING_KEY,
+                "{\"eventId\":\"" + UUID.randomUUID() + "\",\"campaignId\":\"" + campaign + "\",\"actorId\":\"" + admin
+                        + "\",\"actorRole\":\"PLATFORM_ADMIN\",\"template\":\"DRILL_SCHEDULED\",\"recipients\":37,"
+                        + "\"reason\":\"Simulacro nacional del 5 de diciembre\",\"occurredAt\":\"" + T0 + "\"}");
+
+        awaitUntil(() -> count("SELECT count(*) FROM audit_entries WHERE type = 'PLATFORM_SMS_SENT'") == 1);
+        assertThat(jdbcTemplate.queryForList("SELECT actor_role || ' ' || source || ' ' || reason || ' '"
+                + " || (details ->> 'template') || ' ' || (details ->> 'recipients') FROM audit_entries"
+                + " WHERE actor_id = ? AND subject_user_id IS NULL", String.class, admin))
+                .containsExactly("PLATFORM_ADMIN notification Simulacro nacional del 5 de diciembre DRILL_SCHEDULED 37");
+    }
+
+    @Test
     void anIncompleteMessageGoesToTheDeadLetterQueue() {
         publish(PlatformEventsMessagingConfiguration.BILLING_EXCHANGE,
                 PlatformEventsMessagingConfiguration.PAYMENT_RECORDED_ROUTING_KEY,

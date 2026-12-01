@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.cfg.JsonNodeFeature;
 import com.rumi.iam.application.AuditTrailApplicationService;
 import com.rumi.iam.domain.model.AuditEntry;
+import com.rumi.iam.domain.model.Role;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.amqp.AmqpRejectAndDontRequeueException;
@@ -24,13 +25,16 @@ import java.util.UUID;
 
 /**
  * Writes in the audit timeline the events of other services that are about a user (T10b): InvitationCreated
- * (Building), PaymentRecorded (Billing), AlertAcknowledged and AlertResolved (Notification). The routing key tells
+ * (Building), PaymentRecorded (Billing), AlertAcknowledged and AlertResolved (Notification). PlatformSmsSent
+ * (Notification, T10e) is an action of the staff: it goes to the audit log of the platform with its actor and reason,
+ * with no subject user. The routing key tells
  * which event it is. Only ids, states and amounts are copied to the details, never personal data. Idempotent by the
  * eventId of the event; a malformed or incomplete message, or an unknown routing key, goes to the dead letter queue.
  */
 @Component
 public class AuditEventSubscriber {
 
+    static final String PLATFORM_SMS_SENT = "PLATFORM_SMS_SENT";
     private static final Logger LOGGER = LoggerFactory.getLogger(AuditEventSubscriber.class);
 
     private final AuditTrailApplicationService auditTrail;
@@ -80,8 +84,29 @@ public class AuditEventSubscriber {
                 yield AuditEntry.fromEvent(uuid(event, "eventId"), "notification", type, user,
                         uuid(event, "buildingId"), user, instant(event, "occurredAt"), details(event, "alertId"));
             }
+            case PlatformEventsMessagingConfiguration.PLATFORM_SMS_SENT_ROUTING_KEY -> platformSmsSent(event);
             default -> throw new AmqpRejectAndDontRequeueException("No audit entry for routing key " + routingKey);
         };
+    }
+
+    /** A platform SMS sent by a PLATFORM_ADMIN: actor, role and reason are kept; no phone or text ever arrives. */
+    private static AuditEntry platformSmsSent(JsonNode event) {
+        Role role;
+        try {
+            role = Role.valueOf(required(event, "actorRole"));
+        } catch (IllegalArgumentException unknown) {
+            throw new AmqpRejectAndDontRequeueException("Audit message has an invalid actorRole", unknown);
+        }
+        if (!role.isPlatform()) {
+            throw new AmqpRejectAndDontRequeueException("A platform SMS must come from the staff of Rumi");
+        }
+        try {
+            return new AuditEntry(UUID.randomUUID(), uuid(event, "eventId"), null, null, uuid(event, "actorId"), role,
+                    PLATFORM_SMS_SENT, "notification", instant(event, "occurredAt"), required(event, "reason"),
+                    details(event, "campaignId", "template", "recipients"));
+        } catch (IllegalArgumentException invalid) {
+            throw new AmqpRejectAndDontRequeueException("Audit message is not a valid platform SMS", invalid);
+        }
     }
 
     private JsonNode read(Message message) {

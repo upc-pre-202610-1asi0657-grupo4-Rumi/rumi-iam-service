@@ -520,6 +520,11 @@ footer of Rumi) and leave after the transaction commits through `EmailSender` (M
 where a message with an attachment goes as raw MIME), one per recipient with the key
 `platform-email:<messageId>:<userId>`, so a retry never delivers it twice.
 
+**SMS of the platform.** Notification sends them (T10e) and announces each send with `PlatformSmsSent`
+(`rumi.notification.events` / `notification.platform.sms-sent`, bound to `rumi.iam.audit`). IAM records it as
+`PLATFORM_SMS_SENT` with the actor, its role and the reason, and the campaign, template and number of recipients in the
+details, with no subject user (it is not about one person) and never a phone or the text.
+
 ### Errors
 
 Every error is an RFC 7807 problem detail (`application/problem+json`). Validation errors list the fields in `errors`:
