@@ -42,7 +42,7 @@ public class DeviceTokenApplicationService {
      */
     @Transactional
     public RegisteredDeviceToken register(UUID userId, String token, DevicePlatform platform) {
-        Instant now = clock.instant();
+        Instant now = Timestamps.now(clock);
         Optional<DeviceToken> known = deviceTokenRepository.findByToken(token);
         if (known.isEmpty()) {
             DeviceToken created = deviceTokenRepository.save(

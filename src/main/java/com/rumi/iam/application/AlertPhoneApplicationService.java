@@ -9,7 +9,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Instant;
-import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -50,7 +49,7 @@ public class AlertPhoneApplicationService {
             throw new IllegalArgumentException("The SMS of emergency alerts need the explicit consent of the user");
         }
         User user = users.findById(userId).orElseThrow(InvalidAccessTokenException::new);
-        Instant now = clock.instant().truncatedTo(ChronoUnit.SECONDS);
+        Instant now = Timestamps.now(clock);
         AlertPhone consented = AlertPhone.consent(userId, phone, consentVersion, now);
         Optional<AlertPhone> previous = alertPhones.findByUserId(userId);
         AlertPhone saved = alertPhones.save(consented);
@@ -75,6 +74,6 @@ public class AlertPhoneApplicationService {
         }
         alertPhones.deleteByUserId(userId);
         users.findById(userId).ifPresent(user ->
-                alertContacts.publish(user, clock.instant().truncatedTo(ChronoUnit.SECONDS)));
+                alertContacts.publish(user, Timestamps.now(clock)));
     }
 }

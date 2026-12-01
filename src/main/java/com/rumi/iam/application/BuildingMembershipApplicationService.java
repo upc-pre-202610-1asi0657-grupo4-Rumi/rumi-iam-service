@@ -76,7 +76,7 @@ public class BuildingMembershipApplicationService {
         if (user.getRole() != expectedRole) {
             throw new MembershipRejectedException("User " + userId + " is not " + article(expectedRole));
         }
-        Instant now = clock.instant();
+        Instant now = Timestamps.now(clock);
         if (!user.belongsTo(buildingId)) {
             User linked = userRepository.save(user.linkBuilding(buildingId));
             alertContacts.publish(linked, now);

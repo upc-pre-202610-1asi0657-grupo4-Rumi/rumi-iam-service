@@ -49,7 +49,7 @@ public class EmailDeliveryService {
     }
 
     public EmailDeliveryStatus deliver(String template, EmailMessage message) {
-        EmailDelivery delivery = EmailDelivery.pending(message.idempotencyKey(), template, clock.instant());
+        EmailDelivery delivery = EmailDelivery.pending(message.idempotencyKey(), template, Timestamps.now(clock));
         if (!repository.createIfAbsent(delivery)) {
             log.info("Email {} {} was already handled; not sent again", template, message.idempotencyKey());
             return repository.findByIdempotencyKey(message.idempotencyKey())
@@ -59,7 +59,7 @@ public class EmailDeliveryService {
         for (int attempt = 1; ; attempt++) {
             try {
                 String providerMessageId = sender.send(message);
-                repository.update(delivery.sent(attempt, providerMessageId, clock.instant()));
+                repository.update(delivery.sent(attempt, providerMessageId, Timestamps.now(clock)));
                 log.info("Email {} {} sent to {} (attempt {})", template, message.idempotencyKey(),
                         message.maskedRecipient(), attempt);
                 return EmailDeliveryStatus.SENT;

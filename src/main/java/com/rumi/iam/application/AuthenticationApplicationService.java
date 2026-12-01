@@ -21,7 +21,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Instant;
-import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -79,7 +78,7 @@ public class AuthenticationApplicationService {
     public User signUp(String email, String fullName, String password) {
         EmailAddress emailAddress = newAccountEmail(email, password);
         return registered(userRepository.save(User.registerAdministrator(
-                UUID.randomUUID(), emailAddress, fullName, passwordHasher.hash(password), clock.instant())));
+                UUID.randomUUID(), emailAddress, fullName, passwordHasher.hash(password), Timestamps.now(clock))));
     }
 
     /**
@@ -89,7 +88,7 @@ public class AuthenticationApplicationService {
     public User signUpResident(String email, String fullName, String password) {
         EmailAddress emailAddress = newAccountEmail(email, password);
         return registered(userRepository.save(User.registerResident(
-                UUID.randomUUID(), emailAddress, fullName, passwordHasher.hash(password), clock.instant())));
+                UUID.randomUUID(), emailAddress, fullName, passwordHasher.hash(password), Timestamps.now(clock))));
     }
 
     /** Announces the new user (UserProfileChanged) and records its registration in its timeline (T10b). */
@@ -122,7 +121,7 @@ public class AuthenticationApplicationService {
             throw new InvalidCredentialsException();
         }
         // Only after the right password, so the answer never tells whether an email is registered.
-        Instant now = clock.instant().truncatedTo(ChronoUnit.SECONDS);
+        Instant now = Timestamps.now(clock);
         UserStatus status = user.get().statusAt(now);
         if (status != UserStatus.ACTIVE) {
             throw new AccountUnavailableException(status);
@@ -144,7 +143,7 @@ public class AuthenticationApplicationService {
     @Transactional
     public void requestPasswordReset(String email) {
         findByEmail(email).ifPresent(user ->
-                resetLinks.issue(user, ResetLinkIssuer.Purpose.PASSWORD_RESET, clock.instant()));
+                resetLinks.issue(user, ResetLinkIssuer.Purpose.PASSWORD_RESET, Timestamps.now(clock)));
     }
 
     /**
@@ -155,7 +154,7 @@ public class AuthenticationApplicationService {
     @Transactional
     public void resetPassword(String rawToken, String newPassword) {
         PasswordPolicy.requireValid(newPassword);
-        Instant now = clock.instant();
+        Instant now = Timestamps.now(clock);
         PasswordResetToken token = findUsableToken(rawToken, now);
         User user = userRepository.findById(token.getUserId()).orElseThrow(InvalidResetTokenException::new);
         User changed = user.withPasswordHash(passwordHasher.hash(newPassword));
