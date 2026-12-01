@@ -58,9 +58,11 @@ bounded contexts of the target architecture defined when the monolith was decomp
 | POST | `/api/v1/platform/users/{id}/anonymization` | Anonymize a user (PLATFORM_ADMIN) | `PlatformConfirmedRequest` | `204` | T10c | implemented |
 | GET | `/api/v1/platform/support-accounts` | List the support accounts (PLATFORM_ADMIN) | none | `200` `SupportAccountResponse[]` | T10c | implemented |
 | POST | `/api/v1/platform/support-accounts` | Create a support account (PLATFORM_ADMIN) | `CreateSupportAccountRequest` | `201` `CreatedAccountResponse` | T10c | implemented |
+| POST | `/api/v1/platform/communications/email` | Email a user or every active user of a role, with an optional PDF (PLATFORM_ADMIN) | `multipart/form-data` | `202` `PlatformEmailResponse` | T10e | implemented |
 | GET | `/api/v1/authentication/health` | Check that the service is running | none | `200` `HealthResponse` | none | skeleton |
 
-Implemented functional endpoints: 26. Skeleton endpoints: 1. The rest of `/api/v1/platform/**` arrives with T10d–e.
+Implemented functional endpoints: 27. Skeleton endpoints: 1. The rest of `/api/v1/platform/**` lives in other services
+(buildings in Building, subscriptions in Billing, SMS in Notification).
 
 ### Sign-up (US01)
 
@@ -497,6 +499,26 @@ audit log, the payments and the alerts only ever held it, so the history is kept
 cannot be anonymized until the building has another administrator (`409`, T10d), nor can the staff of Rumi.
 Limit: a resident stays in `building_residents` of Building (with the anonymous name) until the backlog item
 "Building: retirar a un residente del edificio" (`ResidentLeftBuilding`).
+
+### Emails of the platform (T10e)
+
+`POST /api/v1/platform/communications/email` lets a `PLATFORM_ADMIN` write to users (`PLATFORM_SUPPORT` gets `403`,
+also at the gateway). It is `multipart/form-data`:
+
+| Field | Rule |
+|---|---|
+| `userId` or `role` | Exactly one. `userId`: an `ACTIVE` user (`404` unknown, `409` not active). `role`: `ADMINISTRATOR` or `RESIDENT`, every active user of that role, at most `PLATFORM_EMAIL_MAX_RECIPIENTS` (200) |
+| `subject` | 1 to 150 characters, a single line (no header injection) |
+| `body` | 1 to 5000 characters of plain text; line breaks are kept and HTML is escaped |
+| `reason` | 10 to 500 characters, as every write of the platform |
+| `attachment` | Optional: one PDF of up to 5 MB, checked by its type (`application/pdf`) and its first bytes (`%PDF-`). Its name is reduced to a safe base name ending in `.pdf`. A request over 6 MB gets `413` |
+
+The answer is `202 {messageId, recipients}`. Each recipient gets one audit entry `PLATFORM_EMAIL_SENT` with the
+`messageId`, the number of recipients, the group and the size of the PDF: never the subject, the body or the file, which
+never reach a log either. The emails use the template `platform-message` (greeting, the text of the staff and the
+footer of Rumi) and leave after the transaction commits through `EmailSender` (Mailpit in local, Amazon SES in the cloud,
+where a message with an attachment goes as raw MIME), one per recipient with the key
+`platform-email:<messageId>:<userId>`, so a retry never delivers it twice.
 
 ### Errors
 
