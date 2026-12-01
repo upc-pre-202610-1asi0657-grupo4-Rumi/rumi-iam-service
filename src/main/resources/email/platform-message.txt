@@ -1,0 +1,8 @@
+{{greeting}}
+
+{{body}}
+
+{{attachmentNote}}
+Este mensaje lo envió el equipo de Rumi. Rumi nunca te pedirá tu contraseña por correo.
+
+Rumi · Kuntur Labs
