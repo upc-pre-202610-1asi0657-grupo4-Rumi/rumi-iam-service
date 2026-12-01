@@ -4,6 +4,11 @@ server:
 spring:
   application:
     name: rumi-iam-service
+  servlet:
+    multipart:
+      # Emails of the platform (T10e): one PDF of up to 5 MB plus the text fields. A larger request gets 413.
+      max-file-size: 5MB
+      max-request-size: 6MB
   web:
     # Error messages are always in English, whatever the locale of the server or the client.
     locale: en
@@ -88,6 +93,9 @@ rumi:
     support-max-access: ${PLATFORM_SUPPORT_MAX_ACCESS:P90D}
     # How long the activation link of an account created by the staff works (T10c).
     activation-ttl: ${PLATFORM_ACTIVATION_TTL:PT72H}
+    # Emails of the platform (T10e): an email to a role reaches at most this many active users.
+    email:
+      max-recipients: ${PLATFORM_EMAIL_MAX_RECIPIENTS:200}
     # Platform administrators created at startup (README, "Platform accounts"). Off by default; the password comes
     # only from the environment and is never logged. Fills a free slot (at most 2) and is idempotent.
     bootstrap:
