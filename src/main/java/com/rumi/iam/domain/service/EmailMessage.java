@@ -1,13 +1,16 @@
 package com.rumi.iam.domain.service;
 
+import java.util.List;
 import java.util.Objects;
 
 /**
  * An email to send through {@link EmailSender}. {@code idempotencyKey} identifies the email (for example
  * {@code password-reset:<token id>}): the same key is never delivered twice. {@link #toString()} masks the
- * recipient and leaves out the bodies, so a message can never put an address or a link in a log.
+ * recipient and leaves out the bodies and the attachments, so a message can never put an address, a link or a file
+ * in a log. Most emails have no attachments; the messages of the platform (T10e) may carry one PDF.
  */
-public record EmailMessage(String to, String subject, String htmlBody, String textBody, String idempotencyKey) {
+public record EmailMessage(String to, String subject, String htmlBody, String textBody, String idempotencyKey,
+                           List<EmailAttachment> attachments) {
 
     public EmailMessage {
         requireText(to, "Recipient");
@@ -15,6 +18,15 @@ public record EmailMessage(String to, String subject, String htmlBody, String te
         requireText(htmlBody, "HTML body");
         requireText(textBody, "Text body");
         requireText(idempotencyKey, "Idempotency key");
+        if (subject.contains("\r") || subject.contains("\n")) {
+            throw new IllegalArgumentException("Subject must be a single line");
+        }
+        attachments = attachments == null ? List.of() : List.copyOf(attachments);
+    }
+
+    /** An email without attachments. */
+    public EmailMessage(String to, String subject, String htmlBody, String textBody, String idempotencyKey) {
+        this(to, subject, htmlBody, textBody, idempotencyKey, List.of());
     }
 
     /** The recipient as it may appear in a log: {@code a***@rumi.pe}. */
@@ -32,7 +44,8 @@ public record EmailMessage(String to, String subject, String htmlBody, String te
 
     @Override
     public String toString() {
-        return "EmailMessage[to=" + maskedRecipient() + ", idempotencyKey=" + idempotencyKey + "]";
+        return "EmailMessage[to=" + maskedRecipient() + ", idempotencyKey=" + idempotencyKey
+                + (attachments.isEmpty() ? "" : ", attachments=" + attachments.size()) + "]";
     }
 
     private static void requireText(String value, String name) {

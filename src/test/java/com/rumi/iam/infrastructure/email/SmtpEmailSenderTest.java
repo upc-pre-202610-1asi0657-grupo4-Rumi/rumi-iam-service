@@ -46,6 +46,30 @@ class SmtpEmailSenderTest {
     }
 
     @Test
+    void sendsThePdfAsAnAttachment() throws Exception {
+        byte[] pdf = "%PDF-1.7\n%%EOF\n".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        EmailMessage withPdf = new EmailMessage("ana.torres@rumi.pe", "Simulacro del 5 de diciembre",
+                "<p>Hola</p>", "Hola", "platform-email:1:2", java.util.List.of(
+                        new com.rumi.iam.domain.service.EmailAttachment("Plan de simulacro.pdf", "application/pdf",
+                                pdf)));
+
+        sender(SMTP.getSmtp().getPort()).send(withPdf);
+
+        MimeMessage received = SMTP.getReceivedMessages()[0];
+        MimeMultipart parts = (MimeMultipart) received.getContent();
+        jakarta.mail.BodyPart attachment = null;
+        for (int i = 0; i < parts.getCount(); i++) {
+            if (jakarta.mail.Part.ATTACHMENT.equalsIgnoreCase(parts.getBodyPart(i).getDisposition())) {
+                attachment = parts.getBodyPart(i);
+            }
+        }
+        assertThat(attachment).isNotNull();
+        assertThat(attachment.getFileName()).isEqualTo("Plan de simulacro.pdf");
+        assertThat(attachment.getContentType()).startsWith("application/pdf");
+        assertThat(attachment.getInputStream().readAllBytes()).isEqualTo(pdf);
+    }
+
+    @Test
     void aServerThatIsNotListeningIsTransient() throws IOException {
         int closedPort;
         try (ServerSocket socket = new ServerSocket(0)) {

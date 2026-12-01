@@ -1,9 +1,16 @@
 package com.rumi.iam.infrastructure.email;
 
+import com.rumi.iam.domain.service.EmailAttachment;
 import com.rumi.iam.domain.service.EmailMessage;
 import com.rumi.iam.domain.service.EmailSendException;
 import com.rumi.iam.domain.service.EmailSendException.Outcome;
 import com.rumi.iam.domain.service.EmailSender;
+import jakarta.mail.MessagingException;
+import jakarta.mail.Session;
+import jakarta.mail.internet.MimeMessage;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.mail.javamail.MimeMessageHelper;
+import software.amazon.awssdk.core.SdkBytes;
 import software.amazon.awssdk.core.exception.ApiCallAttemptTimeoutException;
 import software.amazon.awssdk.core.exception.ApiCallTimeoutException;
 import software.amazon.awssdk.core.exception.SdkClientException;
@@ -15,19 +22,25 @@ import software.amazon.awssdk.services.sesv2.model.MailFromDomainNotVerifiedExce
 import software.amazon.awssdk.services.sesv2.model.MessageRejectedException;
 import software.amazon.awssdk.services.sesv2.model.MessageTag;
 import software.amazon.awssdk.services.sesv2.model.NotFoundException;
+import software.amazon.awssdk.services.sesv2.model.EmailContent;
 import software.amazon.awssdk.services.sesv2.model.SendEmailRequest;
 import software.amazon.awssdk.services.sesv2.model.SendingPausedException;
 import software.amazon.awssdk.services.sesv2.model.SesV2Exception;
 import software.amazon.awssdk.services.sesv2.model.TooManyRequestsException;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.net.ConnectException;
 import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
+import java.util.Properties;
 
 /**
  * EmailSender over Amazon SES v2 (rumi.email.provider=ses). The client comes from EmailConfiguration: region
  * us-east-1 by default, credentials from the default AWS chain (environment, profile or the role of the
- * instance; never in the code), call timeouts and no SDK retries (EmailDeliveryService retries). Failures:
+ * instance; never in the code), call timeouts and no SDK retries (EmailDeliveryService retries). A message without
+ * attachments goes as simple content; one with attachments (the PDF of an email of the platform) goes as a raw MIME
+ * message built here. Failures:
  * <ul>
  *   <li>throttling (TooManyRequests), a 5xx answer or no connection: TRANSIENT;</li>
  *   <li>rejected message, unverified sender, suspended or paused account, daily quota, bad request: PERMANENT;</li>
@@ -51,15 +64,10 @@ public class SesEmailSender implements EmailSender {
 
     @Override
     public String send(EmailMessage message) {
-        String charset = StandardCharsets.UTF_8.name();
         SendEmailRequest request = SendEmailRequest.builder()
                 .fromEmailAddress(from)
                 .destination(destination -> destination.toAddresses(message.to()))
-                .content(content -> content.simple(simple -> simple
-                        .subject(subject -> subject.data(message.subject()).charset(charset))
-                        .body(body -> body
-                                .html(html -> html.data(message.htmlBody()).charset(charset))
-                                .text(text -> text.data(message.textBody()).charset(charset)))))
+                .content(message.attachments().isEmpty() ? simple(message) : raw(message))
                 .emailTags(MessageTag.builder().name(KEY_TAG).value(tagValue(message.idempotencyKey())).build())
                 .configurationSetName(configurationSet)
                 .build();
@@ -82,6 +90,40 @@ public class SesEmailSender implements EmailSender {
                 throw new EmailSendException(Outcome.TRANSIENT, "SES not reachable", client);
             }
             throw new EmailSendException(Outcome.UNKNOWN, "SES client failure", client);
+        }
+    }
+
+    private static EmailContent simple(EmailMessage message) {
+        String charset = StandardCharsets.UTF_8.name();
+        return EmailContent.builder()
+                .simple(simple -> simple
+                        .subject(subject -> subject.data(message.subject()).charset(charset))
+                        .body(body -> body
+                                .html(html -> html.data(message.htmlBody()).charset(charset))
+                                .text(text -> text.data(message.textBody()).charset(charset))))
+                .build();
+    }
+
+    /** The whole MIME message (headers, both bodies and the attachments), as SES expects raw content. */
+    private EmailContent raw(EmailMessage message) {
+        try {
+            MimeMessage mime = new MimeMessage(Session.getInstance(new Properties()));
+            MimeMessageHelper helper = new MimeMessageHelper(mime, true, StandardCharsets.UTF_8.name());
+            helper.setFrom(from);
+            helper.setTo(message.to());
+            helper.setSubject(message.subject());
+            helper.setText(message.textBody(), message.htmlBody());
+            for (EmailAttachment attachment : message.attachments()) {
+                helper.addAttachment(attachment.filename(), new ByteArrayResource(attachment.content()),
+                        attachment.contentType());
+            }
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            mime.writeTo(bytes);
+            return EmailContent.builder()
+                    .raw(raw -> raw.data(SdkBytes.fromByteArray(bytes.toByteArray())))
+                    .build();
+        } catch (MessagingException | IOException invalid) {
+            throw new EmailSendException(Outcome.PERMANENT, "The message could not be built", invalid);
         }
     }
 
